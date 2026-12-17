@@ -635,6 +635,9 @@
         dom.pantallaSetup.style.display = 'none';
         dom.pantallaJuego.style.display = 'flex';
         dom.badgePartida.style.display = 'block';
+        if (document.activeElement && typeof document.activeElement.blur === 'function') {
+            document.activeElement.blur();
+        }
 
         if (!ruleta) ruleta = crearRuleta(dom.canvasRuleta);
         requestAnimationFrame(() => {
@@ -770,7 +773,8 @@
             if (dom.pantallaJuego.style.display === 'none') return;
             if (dom.modalConfirmacion.classList.contains('visible') || dom.modalRevelacion.classList.contains('visible') || dom.modalFin.classList.contains('visible')) return;
             const objetivo = evento.target;
-            if (objetivo && objetivo.closest && objetivo.closest('input, textarea, select, button, [role="button"]')) return;
+            if (objetivo && objetivo.closest && objetivo.closest('input, textarea, select')) return;
+            if (objetivo && objetivo.isContentEditable) return;
             evento.preventDefault();
             girarRuleta();
         });

@@ -135,6 +135,14 @@
             return 1 - Math.pow(1 - t, 3);
         }
 
+        function indiceBajoPuntero() {
+            if (!items.length) return -1;
+            const paso = DOS_PI / items.length;
+            const rotacionNormalizada = ((rotacion % DOS_PI) + DOS_PI) % DOS_PI;
+            const anguloRelativo = (DOS_PI - rotacionNormalizada) % DOS_PI;
+            return Math.floor(anguloRelativo / paso) % items.length;
+        }
+
         function girarHacia(indice, opciones) {
             opciones = opciones || {};
 
@@ -149,7 +157,7 @@
 
                 const paso = DOS_PI / items.length;
                 const desvio = (Math.random() * 0.56 - 0.28) * paso;
-                const anguloObjetivo = -Math.PI / 2 - (indice + 0.5) * paso - desvio;
+                const anguloObjetivo = -(indice + 0.5) * paso - desvio;
                 const rotacionInicial = rotacion;
                 let diferencia = (anguloObjetivo - rotacionInicial) % DOS_PI;
                 diferencia = (diferencia + DOS_PI) % DOS_PI;
@@ -211,6 +219,7 @@
         return {
             dibujar: dibujar,
             girarHacia: girarHacia,
+            indiceBajoPuntero: indiceBajoPuntero,
             redimensionar: redimensionar
         };
     }
