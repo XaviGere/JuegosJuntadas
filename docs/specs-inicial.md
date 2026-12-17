@@ -50,6 +50,7 @@ Juegos-Hub/
 │   │       ├── Basta/          # Juego 1 (rosco de letras) — ACTIVO
 │   │       ├── Letrado/        # Juego 2 (letra aleatoria + categoría) — ACTIVO
 │   │       ├── Trivia/         # Juego 3 (Mente Maestra, por equipos) — ACTIVO
+│   │       ├── Bingo/          # Ruleta de números/letras — ACTIVO
 │   │       ├── Juego4/         # Placeholder VACÍO (script.js sin contenido)
 │   │       └── Juego5/         # Prototipo aislado de Basta (NO integrado al hub)
 │   ├── api/                    # Placeholder FastAPI (todo comentado)
@@ -77,11 +78,12 @@ Toda la persistencia se hace con estas claves en `localStorage`:
 
 | Clave | Tipo | Contenido | Quien la usa |
 |---|---|---|---|
-| `arcade_salas` | JSON (Array) | Lista de salas con sus jugadores | Hub + los 3 juegos activos |
-| `arcade_sala_activa` | String | `idSala` de la sala seleccionada | Hub + los 3 juegos activos |
-| `arcade_config` | JSON | `{ modoOscuro, volumen, idioma }` | Hub + los 3 juegos activos |
-| `arcade_modo_oscuro` | String `"true"`/`"false"` | Estado modo oscuro (duplicado de `arcade_config.modoOscuro`) | Los 3 juegos activos |
-| `no_mostrar_reglas_<Juego>` | String `"true"` | Ocultar modal de reglas al cargar | Los 3 juegos activos |
+| `arcade_salas` | JSON (Array) | Lista de salas con sus jugadores | Hub + Basta/Letrado/Trivia |
+| `arcade_sala_activa` | String | `idSala` de la sala seleccionada | Hub + Basta/Letrado/Trivia |
+| `arcade_config` | JSON | `{ modoOscuro, volumen, idioma }` | Hub + Basta/Letrado/Trivia + Bingo (volumen) |
+| `arcade_modo_oscuro` | String `"true"`/`"false"` | Estado modo oscuro (duplicado de `arcade_config.modoOscuro`) | Basta/Letrado/Trivia + Bingo |
+| `arcade_bingo_config` | JSON | Configuración de Bingo: pack, cantidad por pack, eliminación, auto-giro y tiempos | Bingo |
+| `no_mostrar_reglas_<Juego>` | String `"true"` | Ocultar modal de reglas al cargar | Basta/Letrado/Trivia |
 
 > `[DISCREPANCIA]` El modo oscuro se guarda en DOS lugares: `arcade_config.modoOscuro` (hub)
 > y `arcade_modo_oscuro` (juegos). El hub escribe `arcade_config`; los juegos leen
@@ -139,7 +141,7 @@ Archivo: `src/frontend/index.html` + `script.js`.
 - **Login:** botón "Iniciar Sesión" que solo muestra un `alert('Próximamente')`. No hay auth.
 
 ### 4.3 Grid de juegos
-El hub muestra **3 tarjetas activas** (Basta, Letrado, Trivia) + 1 tarjeta "Próximamente".
+El hub muestra **4 tarjetas activas**: Basta, Letrado, Trivia y Bingo.
 > `[HECHO]` **Juego4 y Juego5 NO están enlazados desde el hub.** Solo se accede a ellos
 > abriendo directamente su `index.html`. Confirmado: Juego5 es un prototipo aislado y
 > Juego4 es un placeholder vacío.
@@ -367,14 +369,83 @@ desde `dificultadInicial`, hasta `dificil`.
 
 ---
 
-## 8. Juego4 (`src/frontend/Juegos/Juego4/`)
+## 8. Juego: Bingo (`src/frontend/Juegos/Bingo/`)
+
+Ruleta de contenido implementada en las **etapas 1 y 2** del plan de Bingo. Es un juego
+independiente: no lee salas, no usa jugadores del hub y no modifica `puntajeGlobal`.
+Todavía no incluye medios, packs personalizados ni IndexedDB.
+
+### 8.1 Packs y setup
+- **Números**: genera ítems del 1 a N. Cantidad ajustable entre 10 y 99; default 90.
+- **Letras**: genera A–Z (26 letras, sin Ñ), sin cantidad ajustable.
+- Cada ítem tiene `{ id, etiqueta, color }`; los colores rotan una paleta fija de 8.
+- Emojis, Animales, Memes y Canciones aparecen como tarjetas deshabilitadas con
+  "Próximamente".
+- El setup permite configurar cantidad (slider + número sincronizados), eliminación,
+  giro automático, segundos de auto-giro (3–120) y tiempo de exhibición (2–60).
+
+### 8.2 Configuración persistida
+Bingo usa la clave `arcade_bingo_config` con esta forma:
+
+```js
+{
+  packId: 'numeros',
+  cantidades: { numeros: 90 },
+  eliminacion: true,
+  auto: false,
+  segundosAuto: 10,
+  segundosExhibicion: 5
+}
+```
+
+La lectura usa `try/catch`; si falta o está corrupta se aplican valores por defecto y se
+limitan los rangos numéricos.
+
+### 8.3 Estados y sorteo
+Estados: `'espera'`, `'girando'`, `'revelando'` y `'fin'`, más la bandera `pausado`.
+El botón **Girar** solo está habilitado en `'espera'`, sin pausa y con ítems disponibles.
+
+El ganador se elige antes de animar con `crypto.getRandomValues` usando rechazo para evitar
+sesgo de módulo. `ruleta.js` solo dibuja y anima el canvas; no contiene lógica de juego.
+Durante el giro emite ticks por cada borde de segmento cruzado, con Web Audio y volumen de
+`arcade_config.volumen` (default 50 si falta o es inválido).
+
+### 8.4 Revelación, eliminación e historial
+Al terminar el giro se abre un modal con la etiqueta en tipografía gigante y el texto
+`Salida #N`. Se cierra con **✔ Listo, seguir** o automáticamente tras
+`segundosExhibicion`.
+
+Al cerrar:
+- en modo **con eliminación**, el ítem se quita de la ruleta y esta se redibuja;
+- en modo **normal**, el ítem queda disponible y puede repetirse;
+- el ítem se agrega al historial (más reciente arriba) con número de orden y color;
+- se actualizan el contador "quedan en la ruleta" y el badge `<Pack> · X / Y`;
+- si no quedan ítems, el estado pasa a `'fin'` y se muestra "¡Salieron todos!".
+
+### 8.5 Auto-giro, pausa y controles
+- Si `auto` está activo, al volver a `'espera'` se muestra "Auto-giro en N s" y gira solo
+  al llegar a 0.
+- La pausa detiene la cuenta regresiva del auto-giro y el temporizador de exhibición; al
+  reanudar continúan desde el tiempo restante. Si se pausa durante el giro, el efecto se
+  aplica al terminar la animación.
+- Los botones laterales **Modo** y **Giro automático** alternan la configuración en
+  cualquier momento, la persisten y actualizan la UI. Desactivar auto cancela la cuenta en curso.
+- **Reiniciar** pide confirmación, restaura todos los ítems del pack con la cantidad
+  configurada, vacía el historial y vuelve a `'espera'`.
+- **⚙️ Configuración** pide confirmación y vuelve al setup descartando la partida actual.
+- Barra espaciadora o Enter giran si el estado lo permite, ignorando el atajo cuando el
+  foco está en un input o control interactivo.
+
+---
+
+## 9. Juego4 (`src/frontend/Juegos/Juego4/`)
 
 **Placeholder vacío.** `script.js` no tiene contenido. `index.html`/`style.css` existen pero
 sin lógica. No está enlazado desde el hub. Confirmado: slot de reserva sin juego asignado.
 
 ---
 
-## 9. Juego5 (`src/frontend/Juegos/Juego5/`)
+## 10. Juego5 (`src/frontend/Juegos/Juego5/`)
 
 **Prototipo aislado** de Basta (versión simplificada). Confirmado: prototipo independiente.
 
@@ -392,9 +463,9 @@ sin lógica. No está enlazado desde el hub. Confirmado: slot de reserva sin jue
 
 ---
 
-## 10. Sistemas transversales (compartidos por los 3 juegos activos)
+## 11. Sistemas transversales (compartidos por Basta, Letrado y Trivia)
 
-### 10.1 Conexión con el hub
+### 11.1 Conexión con el hub
 Los 3 juegos arrancan leyendo:
 ```js
 let salasHub = JSON.parse(localStorage.getItem('arcade_salas')) || [];
@@ -404,7 +475,7 @@ let salaActiva = salasHub.find(s => s.idSala === idSalaActiva);
 Si no hay sala activa o no tiene jugadores → `window.location.href = '../../index.html'`
 (redirige al hub). Por eso **es obligatorio crear y activar una sala antes de jugar**.
 
-### 10.2 Jugadores de partida vs jugadores del hub
+### 11.2 Jugadores de partida vs jugadores del hub
 Cada juego crea `jugadoresPartida` mapeando `salaActiva.jugadores` añadiendo:
 - `puntosMesa: 0` (puntos de la partida actual, no globales)
 - `pasapalabras: configJuego.pasapalabras` (Basta/Letrado)
@@ -412,7 +483,7 @@ Cada juego crea `jugadoresPartida` mapeando `salaActiva.jugadores` añadiendo:
 Al finalizar, `puntosMesa` se suma a `puntajeGlobal` del jugador correspondiente en
 `salasHub` y se persiste `arcade_salas`.
 
-### 10.3 Modales y mensajería comunes
+### 11.3 Modales y mensajería comunes
 - **Toast** (`mostrarToast`): notificaciones efímeras.
 - **Confirmación** (`mostrarConfirmacion`): modal sí/no con callback.
 - **Resultado** (`mostrarResultado`, en Letrado/Trivia): modal con icono/título/mensaje.
@@ -421,50 +492,50 @@ Al finalizar, `puntosMesa` se suma a `puntajeGlobal` del jugador correspondiente
 - **Config del juego** (`abrirConfigJuego`/`guardarConfigJuego`): modal por juego.
 - **Cierre por overlay** `[CAMBIO]`: todos los modales con clase `.modal-overlay` se cierran
   al clickear fuera del contenido (si `e.target === overlay`). Implementado en el hub y en
-  los 3 juegos activos vía `DOMContentLoaded` → `querySelectorAll('.modal-overlay')`.
+  Basta, Letrado y Trivia vía `DOMContentLoaded` → `querySelectorAll('.modal-overlay')`.
 
-### 10.4 Audio (Web Audio API)
+### 11.4 Audio (Web Audio API)
 - `audioCtx` creado al cargar (Basta sin try/catch; Letrado con try/catch "blindado").
 - `reproducirTick()`: oscilador sine 800Hz, gain `(volumen/100)*0.1`, decay 0.05s.
 - Respeta `configGlobal.volumen` (0 → silencio).
 
-### 10.5 Modo oscuro
+### 11.5 Modo oscuro
 - Clase `dark-mode` en `<body>`, controlada por variables CSS en `style.css`.
 - Basta/Letrado tienen toggle propio en su modal de config; escriben `arcade_modo_oscuro`.
 - Trivia solo lee `arcade_modo_oscuro` al cargar (sin toggle propio).
 - El hub usa `arcade_config.modoOscuro`.
 
-### 10.6 Reglas de pasapalabras entre rondas (`reglaPasapalabra`)
+### 11.6 Reglas de pasapalabras entre rondas (`reglaPasapalabra`)
 Aplica a Basta y Letrado:
 - `reset`: al iniciar ronda (no la 1), cada jugador vuelve a `configJuego.pasapalabras`.
 - `add1`: suma 1 sin superar el máximo configurado.
 - `none`: se mantienen los que le quedaron al jugador.
 
-### 10.7 Rotación de orden
+### 11.7 Rotación de orden
 `rotarJugadores()` (Basta/Letrado): mueve el primer jugador de `jugadoresPartida` al final,
 para que el orden de inicio rote entre rondas.
 
 ---
 
-## 11. Backend y Tests (estado placeholder)
+## 12. Backend y Tests (estado placeholder)
 
-### 11.1 Backend (`src/api/`, `src/core/`, `src/games/`)
+### 12.1 Backend (`src/api/`, `src/core/`, `src/games/`)
 - `src/api/main.py`: FastAPI **completamente comentado**. No se ejecuta.
 - `routers/auth.py`, `routers/salas.py`, `routers/partidas.py`: endpoints CRUD comentados.
 - `models/schemas.py`: modelos Pydantic (Sala, Jugador) comentados.
 - `models/database.py`, `core/database.py`, `core/auth.py`: placeholders.
 - `requirements.txt`: fastapi 0.104.1, uvicorn, pydantic 2.5, pytest, httpx — sin uso real.
 
-### 11.2 Esquema DB propuesto (`docs/esquema_db.md`)
+### 12.2 Esquema DB propuesto (`docs/esquema_db.md`)
 Esquema PostgreSQL **no implementado**: tablas `usuarios`, `salas`, `jugadores`, `partidas`,
 `puntajes_partida`, `categorias`. Incluye estrategia de migración desde localStorage.
 
-### 11.3 Tests (`tests/`)
+### 12.3 Tests (`tests/`)
 Todos los archivos son placeholders con imports y funciones comentadas. No hay tests reales.
 
 ---
 
-## 12. Reglas del agente (`.devinrules`) — resumen
+## 13. Reglas del agente (`.devinrules`) — resumen
 
 - Responder y comentar en español.
 - Frontend en `src/frontend/`; backend futuro en `src/api`, `src/core`, `src/games`.
@@ -475,7 +546,7 @@ Todos los archivos son placeholders con imports y funciones comentadas. No hay t
 
 ---
 
-## 13. Glosario rápido para el agente
+## 14. Glosario rápido para el agente
 
 | Término | Significado |
 |---|---|
@@ -493,19 +564,20 @@ Todos los archivos son placeholders con imports y funciones comentadas. No hay t
 
 ---
 
-## 14. Cómo levantar el producto hoy
+## 15. Cómo levantar el producto hoy
 
 No requiere build ni servidor. Servir estáticamente la carpeta `src/frontend/`:
 - Abrir `src/frontend/index.html` directamente, o
 - `python -m http.server` dentro de `src/frontend/`, o
 - Desplegar `src/frontend/` en GitHub Pages.
 
-**Flujo mínimo:** crear una sala con ≥1 jugador → marcarla activa (★) → elegir un juego
+**Flujo mínimo para Basta/Letrado/Trivia:** crear una sala con ≥1 jugador → marcarla activa (★) → elegir un juego
 → el moderador opera la partida → al finalizar, los puntos se suman al ranking de la sala.
+Bingo es independiente y no exige sala activa.
 
 ---
 
-## 15. Discrepancias y deuda técnica conocida (resumen)
+## 16. Discrepancias y deuda técnica conocida (resumen)
 
 1. **Puntos por acierto inexistentes** en Basta y Letrado (modales mienten vs código). Confirmado as-is.
 2. **Modo oscuro duplicado** entre `arcade_config.modoOscuro` (hub) y `arcade_modo_oscuro` (juegos).
@@ -518,7 +590,12 @@ No requiere build ni servidor. Servir estáticamente la carpeta `src/frontend/`:
 
 ---
 
-## 16. Changelog de cambios aplicados
+## 17. Changelog de cambios aplicados
+
+### Bingo
+- **Implementadas etapas 1 y 2**: nueva carpeta `Juegos/Bingo/`, tarjeta activa en el hub,
+  ruleta canvas con Números y Letras, eliminación/modo normal, historial, auto-giro,
+  pausa, revelación y fin de partida. Persistencia en `arcade_bingo_config`.
 
 ### Letrado
 - **Bug fix A**: la categoría no aparecía al comenzar la ronda porque `estadoJuegoDOM`
