@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bingo - Arcade</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <header class="navbar">
+        <div class="nav-izq">
+            <a href="../../index.html" class="btn-volver">⬅ Volver al Hub</a>
+            <h1>🎡 Bingo</h1>
+        </div>
+        <div class="nav-der">
+            <div id="badgePartida" class="ronda-badge" style="display:none;"></div>
+        </div>
+    </header>
+
+    <div class="layout-juego">
+
+        <section id="pantallaSetup" class="pantalla-centrada">
+            <div class="setup-caja">
+                <h2>Elegí el relleno de la ruleta</h2>
+                <p class="subtitulo">Números, letras y próximamente tus propios packs.</p>
+
+                <div class="grid-packs" id="gridPacks"></div>
+
+                <div class="opcion-fila opcion-cantidad" id="filaCantidad">
+                    <b>Cantidad de ítems<small id="textoRangoCantidad">Entre 10 y 99</small></b>
+                    <div class="control-cantidad">
+                        <input type="range" id="inputCantidadRango" min="10" max="99" value="90">
+                        <input type="number" id="inputCantidadNumero" min="10" max="99" value="90">
+                    </div>
+                </div>
+
+                <div class="opcion-fila">
+                    <b>Con eliminación<small>El ítem que sale se quita de la ruleta</small></b>
+                    <button type="button" class="toggle" id="toggleEliminacion" aria-pressed="true" aria-label="Alternar eliminación"></button>
+                </div>
+
+                <div class="opcion-fila">
+                    <b>Giro automático<small>Gira solo después de mostrar cada ítem</small></b>
+                    <div class="control-auto">
+                        <input type="number" class="input-seg" id="inputSegundosAuto" min="3" max="120" value="10" aria-label="Segundos de giro automático">
+                        <span class="unidad-seg">s</span>
+                        <button type="button" class="toggle off" id="toggleAuto" aria-pressed="false" aria-label="Alternar giro automático"></button>
+                    </div>
+                </div>
+
+                <div class="opcion-fila">
+                    <b>Tiempo de exhibición<small>Segundos visible antes de cerrar la revelación</small></b>
+                    <div class="control-auto">
+                        <input type="number" class="input-seg" id="inputSegundosExhibicion" min="2" max="60" value="5" aria-label="Segundos de exhibición">
+                        <span class="unidad-seg">s</span>
+                    </div>
+                </div>
+
+                <button id="btnIrRuleta" class="btn-gigante btn-exito" style="margin-top:12px">Ir a la Ruleta ➔</button>
+            </div>
+        </section>
+
+        <section id="pantallaJuego" class="pantalla-juego" style="display:none;">
+
+            <aside class="panel-equipos">
+                <h2>Ya salieron</h2>
+                <div class="contador-quedan"><b id="contadorQuedan">0</b>quedan en la ruleta</div>
+                <div id="historial" class="historial"></div>
+                <p id="textoVacioHistorial" class="texto-vacio">Todavía no salió ningún ítem.</p>
+            </aside>
+
+            <main class="panel-tablero">
+                <div class="caja-ruleta">
+                    <div class="ruleta-wrap" id="contenedorRuleta">
+                        <div class="puntero"></div>
+                        <canvas id="canvasRuleta" aria-label="Ruleta de bingo"></canvas>
+                        <div class="centro-ruleta">🎡</div>
+                    </div>
+                    <div class="estado-ruleta" id="estadoRuleta">En espera</div>
+                    <button class="btn-gigante btn-primario btn-girar" id="btnGirar">🎡 Girar</button>
+                </div>
+            </main>
+
+            <aside class="panel-lateral">
+                <div class="btn-lateral btn-relleno">
+                    <span>RELLENO</span>
+                    <div id="textoRelleno">Esperando...</div>
+                </div>
+
+                <div class="btn-lateral btn-modo" id="btnModo" role="button" tabindex="0">
+                    <span>MODO</span>
+                    <div id="textoModo">Con eliminación</div>
+                </div>
+
+                <div class="btn-lateral btn-auto" id="btnAuto" role="button" tabindex="0">
+                    <span>GIRO AUTOMÁTICO</span>
+                    <div id="textoAutoPanel">Desactivado</div>
+                    <div class="seg" id="textoSegundosAutoPanel">cada 10 s</div>
+                </div>
+
+                <div class="btn-lateral btn-pausa" id="btnPausa" role="button" tabindex="0">
+                    <span>CONTROL</span>
+                    <div id="textoPausa">⏸ Pausar</div>
+                </div>
+
+                <div class="btn-lateral btn-reiniciar" id="btnReiniciar" role="button" tabindex="0">
+                    <span>RULETA</span>
+                    <div>Reiniciar</div>
+                </div>
+
+                <div class="btn-lateral btn-config" id="btnConfig" role="button" tabindex="0">
+                    <span>AJUSTES</span>
+                    <div>⚙️ Configuración</div>
+                </div>
+            </aside>
+        </section>
+    </div>
+
+    <div class="modal-overlay" id="modalRevelacion">
+        <div class="revelar">
+            <div class="numero-salida" id="numeroSalida">Salida #1</div>
+            <h2 id="tituloRevelacion">Salió</h2>
+            <div class="media-grande" id="mediaGrande">
+                <span class="etiqueta-gigante" id="textoRevelacion">42</span>
+            </div>
+            <p class="nota-revelar" id="notaRevelacion">Se cerrará automáticamente.</p>
+            <div class="modal-botones-fila" style="margin-top:10px">
+                <button class="btn-guardar" id="btnListoRevelacion">✔ Listo, seguir</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="modalConfirmacion">
+        <div class="modal-contenido modal-pequeno">
+            <h2 id="confirmTitulo">Atención</h2>
+            <p id="confirmMensaje">¿Estás seguro?</p>
+            <div class="modal-botones-fila">
+                <button class="btn-cancelar" id="btnCancelarConfirmacion">Cancelar</button>
+                <button class="btn-guardar" id="btnConfirmarAccion">Sí, seguro</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="modalFin">
+        <div class="modal-contenido modal-pequeno" style="text-align:center;">
+            <div style="font-size:65px;margin-bottom:10px;">🎉</div>
+            <h2>¡Salieron todos!</h2>
+            <p>La ruleta quedó vacía. Podés reiniciarla con el mismo relleno.</p>
+            <div class="modal-botones-columna">
+                <button class="btn-guardar" id="btnReiniciarFin">Reiniciar</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toastContainer" class="toast-container"></div>
+
+    <script src="packs-base.js"></script>
+    <script src="ruleta.js"></script>
+    <script src="script.js"></script>
+</body>
+</html>
