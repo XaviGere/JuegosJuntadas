@@ -73,6 +73,7 @@ body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; 
 .item-historial { display: flex; align-items: center; gap: 12px; padding: 8px 10px; background: var(--bg-color); border-radius: 8px; font-weight: bold; font-size: 14px; }
 .item-historial .orden { color: #7f8c8d; width: 28px; font-weight: 900; font-size: 13px; flex-shrink: 0; }
 .mini { width: 42px; height: 42px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 22px; flex-shrink: 0; color: white; text-shadow: 0 1px 2px rgba(0,0,0,.35); }
+.etiqueta-historial { min-width: 0; overflow-wrap: anywhere; }
 .texto-vacio { color: #7f8c8d; font-size: 14px; text-align: center; margin: 8px 0; }
 
 .panel-tablero { flex: 1; display: flex; align-items: center; justify-content: center; position: relative; min-width: 0; overflow: auto; }

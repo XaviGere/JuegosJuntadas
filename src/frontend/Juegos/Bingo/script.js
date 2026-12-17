@@ -1,27 +1,243 @@
-// Esqueleto inicial del Bingo: setup básico y ruleta navegable. El flujo completo se implementa en la etapa siguiente.
+// Flujo completo del Bingo: setup, sorteo, revelación, eliminación, auto-giro y pausa.
 (function () {
     'use strict';
+
+    const CLAVE_CONFIG = 'arcade_bingo_config';
+    const packs = obtenerPacksBase();
 
     if (localStorage.getItem('arcade_modo_oscuro') === 'true') {
         document.body.classList.add('dark-mode');
     }
 
-    const packs = obtenerPacksBase();
-    let packSeleccionado = packs[0];
+    function configuracionPorDefecto() {
+        return {
+            packId: 'numeros',
+            cantidades: { numeros: 90 },
+            eliminacion: true,
+            auto: false,
+            segundosAuto: 10,
+            segundosExhibicion: 5
+        };
+    }
+
+    function limitarEntero(valor, minimo, maximo, defecto) {
+        let numero = parseInt(valor, 10);
+        if (isNaN(numero)) numero = defecto;
+        return Math.max(minimo, Math.min(maximo, numero));
+    }
+
+    function sanitizarConfig(datos) {
+        const limpia = configuracionPorDefecto();
+        if (!datos || typeof datos !== 'object') return limpia;
+
+        if (packs.some((pack) => pack.id === datos.packId)) {
+            limpia.packId = datos.packId;
+        }
+
+        if (datos.cantidades && typeof datos.cantidades === 'object') {
+            packs.forEach((pack) => {
+                if (!pack.cantidadAjustable) return;
+                const guardada = datos.cantidades[pack.id];
+                limpia.cantidades[pack.id] = limitarEntero(
+                    guardada,
+                    pack.min,
+                    pack.max,
+                    pack.cantidadDefault
+                );
+            });
+        }
+
+        if (typeof datos.eliminacion === 'boolean') limpia.eliminacion = datos.eliminacion;
+        if (typeof datos.auto === 'boolean') limpia.auto = datos.auto;
+        limpia.segundosAuto = limitarEntero(datos.segundosAuto, 3, 120, 10);
+        limpia.segundosExhibicion = limitarEntero(datos.segundosExhibicion, 2, 60, 5);
+        return limpia;
+    }
+
+    function leerConfig() {
+        try {
+            const cruda = localStorage.getItem(CLAVE_CONFIG);
+            if (!cruda) return configuracionPorDefecto();
+            return sanitizarConfig(JSON.parse(cruda));
+        } catch (error) {
+            console.warn('Configuración de Bingo corrupta; se usan valores por defecto.', error);
+            return configuracionPorDefecto();
+        }
+    }
+
+    function guardarConfig() {
+        localStorage.setItem(CLAVE_CONFIG, JSON.stringify(config));
+    }
+
+    let config = leerConfig();
+    let packSeleccionado = packs.find((pack) => pack.id === config.packId) || packs[0];
     let ruleta = null;
+    let itemsRuleta = [];
+    let totalInicial = 0;
+    let historial = [];
+    let estado = 'espera';
+    let pausado = false;
+    let indiceGanador = -1;
+    let itemGanador = null;
+    let idPartida = 0;
+    let accionConfirmacionPendiente = null;
+    let audioCtx = null;
+
+    // Temporizador del auto-giro, con pausa por tiempo restante.
+    let autoTimeout = null;
+    let autoIntervaloUI = null;
+    let autoInicioMs = 0;
+    let autoRestanteMs = 0;
+
+    // Temporizador de exhibición, con pausa por tiempo restante.
+    let exhibicionTimeout = null;
+    let exhibicionInicioMs = 0;
+    let exhibicionRestanteMs = 0;
+
+    const dom = {
+        badgePartida: document.getElementById('badgePartida'),
+        pantallaSetup: document.getElementById('pantallaSetup'),
+        pantallaJuego: document.getElementById('pantallaJuego'),
+        gridPacks: document.getElementById('gridPacks'),
+        filaCantidad: document.getElementById('filaCantidad'),
+        textoRangoCantidad: document.getElementById('textoRangoCantidad'),
+        inputCantidadRango: document.getElementById('inputCantidadRango'),
+        inputCantidadNumero: document.getElementById('inputCantidadNumero'),
+        toggleEliminacion: document.getElementById('toggleEliminacion'),
+        toggleAuto: document.getElementById('toggleAuto'),
+        inputSegundosAuto: document.getElementById('inputSegundosAuto'),
+        inputSegundosExhibicion: document.getElementById('inputSegundosExhibicion'),
+        btnIrRuleta: document.getElementById('btnIrRuleta'),
+        contadorQuedan: document.getElementById('contadorQuedan'),
+        historial: document.getElementById('historial'),
+        textoVacioHistorial: document.getElementById('textoVacioHistorial'),
+        canvasRuleta: document.getElementById('canvasRuleta'),
+        estadoRuleta: document.getElementById('estadoRuleta'),
+        btnGirar: document.getElementById('btnGirar'),
+        textoRelleno: document.getElementById('textoRelleno'),
+        btnModo: document.getElementById('btnModo'),
+        textoModo: document.getElementById('textoModo'),
+        btnAuto: document.getElementById('btnAuto'),
+        textoAutoPanel: document.getElementById('textoAutoPanel'),
+        textoSegundosAutoPanel: document.getElementById('textoSegundosAutoPanel'),
+        btnPausa: document.getElementById('btnPausa'),
+        textoPausa: document.getElementById('textoPausa'),
+        btnReiniciar: document.getElementById('btnReiniciar'),
+        btnConfig: document.getElementById('btnConfig'),
+        modalRevelacion: document.getElementById('modalRevelacion'),
+        numeroSalida: document.getElementById('numeroSalida'),
+        tituloRevelacion: document.getElementById('tituloRevelacion'),
+        mediaGrande: document.getElementById('mediaGrande'),
+        textoRevelacion: document.getElementById('textoRevelacion'),
+        notaRevelacion: document.getElementById('notaRevelacion'),
+        btnListoRevelacion: document.getElementById('btnListoRevelacion'),
+        modalConfirmacion: document.getElementById('modalConfirmacion'),
+        confirmTitulo: document.getElementById('confirmTitulo'),
+        confirmMensaje: document.getElementById('confirmMensaje'),
+        btnCancelarConfirmacion: document.getElementById('btnCancelarConfirmacion'),
+        btnConfirmarAccion: document.getElementById('btnConfirmarAccion'),
+        modalFin: document.getElementById('modalFin'),
+        btnReiniciarFin: document.getElementById('btnReiniciarFin'),
+        toastContainer: document.getElementById('toastContainer')
+    };
+
+    function mostrarModal(elemento) {
+        elemento.classList.add('visible');
+    }
+
+    function cerrarModal(elemento) {
+        elemento.classList.remove('visible');
+    }
 
     function mostrarToast(mensaje, duracion) {
         duracion = duracion || 2500;
-        const container = document.getElementById('toastContainer');
         const toast = document.createElement('div');
         toast.className = 'toast';
         toast.textContent = mensaje;
-        container.appendChild(toast);
+        dom.toastContainer.appendChild(toast);
         setTimeout(() => toast.classList.add('mostrar'), 10);
         setTimeout(() => {
             toast.classList.remove('mostrar');
             setTimeout(() => toast.remove(), 300);
         }, duracion);
+    }
+
+    function mostrarConfirmacion(titulo, mensaje, callback) {
+        dom.confirmTitulo.textContent = titulo;
+        dom.confirmMensaje.textContent = mensaje;
+        accionConfirmacionPendiente = callback;
+        mostrarModal(dom.modalConfirmacion);
+    }
+
+    function cerrarConfirmacion() {
+        accionConfirmacionPendiente = null;
+        cerrarModal(dom.modalConfirmacion);
+    }
+
+    // Sorteo con rechazo para evitar el sesgo de módulo en enteros de 32 bits.
+    function enteroAleatorioSinSesgo(maximo) {
+        if (maximo <= 1) return 0;
+        const cripto = window.crypto || window.msCrypto;
+        if (!cripto || !cripto.getRandomValues) {
+            return Math.floor(Math.random() * maximo);
+        }
+
+        const rangoUint32 = 0x100000000;
+        const limiteAceptado = Math.floor(rangoUint32 / maximo) * maximo;
+        const buffer = new Uint32Array(1);
+        do {
+            cripto.getRandomValues(buffer);
+        } while (buffer[0] >= limiteAceptado);
+        return buffer[0] % maximo;
+    }
+
+    function obtenerVolumen() {
+        try {
+            const cruda = localStorage.getItem('arcade_config');
+            if (!cruda) return 50;
+            const datos = JSON.parse(cruda);
+            const volumen = Number(datos && datos.volumen);
+            if (!isFinite(volumen)) return 50;
+            return Math.max(0, Math.min(100, volumen));
+        } catch (error) {
+            return 50;
+        }
+    }
+
+    function reproducirTick() {
+        const volumen = obtenerVolumen();
+        if (volumen <= 0) return;
+
+        try {
+            if (!audioCtx) {
+                const ClaseAudio = window.AudioContext || window.webkitAudioContext;
+                if (!ClaseAudio) return;
+                audioCtx = new ClaseAudio();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+
+            const ahora = audioCtx.currentTime;
+            const oscilador = audioCtx.createOscillator();
+            const ganancia = audioCtx.createGain();
+            oscilador.type = 'sine';
+            oscilador.frequency.setValueAtTime(820, ahora);
+            ganancia.gain.setValueAtTime((volumen / 100) * 0.08, ahora);
+            ganancia.gain.exponentialRampToValueAtTime(0.0001, ahora + 0.045);
+            oscilador.connect(ganancia);
+            ganancia.connect(audioCtx.destination);
+            oscilador.start(ahora);
+            oscilador.stop(ahora + 0.05);
+        } catch (error) {
+            // El audio es opcional: si el navegador lo bloquea, el juego continúa.
+        }
+    }
+
+    function obtenerCantidadPack(pack) {
+        if (!pack.cantidadAjustable) return pack.cantidadDefault;
+        const guardada = config.cantidades[pack.id];
+        return limitarEntero(guardada, pack.min, pack.max, pack.cantidadDefault);
     }
 
     function crearTarjetaPack(pack) {
@@ -41,11 +257,15 @@
         tarjeta.appendChild(icono);
         tarjeta.appendChild(titulo);
         tarjeta.appendChild(descripcion);
-        tarjeta.addEventListener('click', () => seleccionarPack(pack));
+
+        function seleccionar() {
+            seleccionarPack(pack.id);
+        }
+        tarjeta.addEventListener('click', seleccionar);
         tarjeta.addEventListener('keydown', (evento) => {
             if (evento.key === 'Enter' || evento.key === ' ') {
                 evento.preventDefault();
-                seleccionarPack(pack);
+                seleccionar();
             }
         });
         return tarjeta;
@@ -54,6 +274,8 @@
     function crearTarjetaProximamente(pack) {
         const tarjeta = document.createElement('div');
         tarjeta.className = 'tarjeta-pack deshabilitada';
+        tarjeta.setAttribute('aria-disabled', 'true');
+
         const icono = document.createElement('div');
         icono.className = 'ico';
         icono.textContent = pack.icono;
@@ -61,6 +283,7 @@
         titulo.textContent = pack.nombre;
         const descripcion = document.createElement('p');
         descripcion.textContent = pack.descripcion;
+
         tarjeta.appendChild(icono);
         tarjeta.appendChild(titulo);
         tarjeta.appendChild(descripcion);
@@ -68,65 +291,490 @@
     }
 
     function renderizarPacks() {
-        const grid = document.getElementById('gridPacks');
-        grid.textContent = '';
-        packs.forEach((pack) => grid.appendChild(crearTarjetaPack(pack)));
-        obtenerPacksProximamente().forEach((pack) => grid.appendChild(crearTarjetaProximamente(pack)));
+        dom.gridPacks.textContent = '';
+        packs.forEach((pack) => dom.gridPacks.appendChild(crearTarjetaPack(pack)));
+        obtenerPacksProximamente().forEach((pack) => dom.gridPacks.appendChild(crearTarjetaProximamente(pack)));
     }
 
-    function seleccionarPack(pack) {
-        packSeleccionado = pack;
+    function pintarToggle(elemento, activo) {
+        elemento.classList.toggle('off', !activo);
+        elemento.setAttribute('aria-pressed', activo ? 'true' : 'false');
+    }
+
+    function renderizarControlesSetup() {
         renderizarPacks();
-        document.getElementById('filaCantidad').style.display = pack.cantidadAjustable ? 'flex' : 'none';
-    }
 
-    function sincronizarCantidad(origen) {
-        const rango = document.getElementById('inputCantidadRango');
-        const numero = document.getElementById('inputCantidadNumero');
-        const min = packSeleccionado.min || 10;
-        const max = packSeleccionado.max || 99;
-        let valor = parseInt(origen.value, 10);
-        if (isNaN(valor)) valor = packSeleccionado.cantidadDefault;
-        valor = Math.max(min, Math.min(max, valor));
-        rango.value = valor;
-        numero.value = valor;
-    }
-
-    function iniciarVistaRuleta() {
-        const cantidad = parseInt(document.getElementById('inputCantidadNumero').value, 10) || packSeleccionado.cantidadDefault;
-        const items = packSeleccionado.generar(cantidad);
-
-        document.getElementById('pantallaSetup').style.display = 'none';
-        document.getElementById('pantallaJuego').style.display = 'flex';
-        document.getElementById('badgePartida').style.display = 'block';
-        document.getElementById('badgePartida').textContent = packSeleccionado.nombre + ' · ' + items.length + ' / ' + items.length;
-        document.getElementById('textoRelleno').textContent = packSeleccionado.icono + ' ' + packSeleccionado.nombre;
-        document.getElementById('contadorQuedan').textContent = items.length;
-
-        if (!ruleta) {
-            ruleta = crearRuleta(document.getElementById('canvasRuleta'));
+        const ajustable = !!packSeleccionado.cantidadAjustable;
+        dom.filaCantidad.style.display = ajustable ? 'flex' : 'none';
+        if (ajustable) {
+            const cantidad = obtenerCantidadPack(packSeleccionado);
+            dom.textoRangoCantidad.textContent = 'Entre ' + packSeleccionado.min + ' y ' + packSeleccionado.max;
+            dom.inputCantidadRango.min = packSeleccionado.min;
+            dom.inputCantidadRango.max = packSeleccionado.max;
+            dom.inputCantidadNumero.min = packSeleccionado.min;
+            dom.inputCantidadNumero.max = packSeleccionado.max;
+            dom.inputCantidadRango.value = cantidad;
+            dom.inputCantidadNumero.value = cantidad;
         }
-        ruleta.redimensionar();
-        ruleta.dibujar(items);
 
-        document.getElementById('btnGirar').onclick = () => {
-            if (!items.length) return;
-            document.getElementById('btnGirar').disabled = true;
-            document.getElementById('estadoRuleta').textContent = 'Girando...';
-            const indice = Math.floor(Math.random() * items.length);
-            ruleta.girarHacia(indice).then(() => {
-                document.getElementById('estadoRuleta').textContent = 'Salió ' + items[indice].etiqueta;
-                document.getElementById('btnGirar').disabled = false;
-                mostrarToast('Salió ' + items[indice].etiqueta);
-            });
-        };
+        pintarToggle(dom.toggleEliminacion, config.eliminacion);
+        pintarToggle(dom.toggleAuto, config.auto);
+        dom.inputSegundosAuto.value = config.segundosAuto;
+        dom.inputSegundosExhibicion.value = config.segundosExhibicion;
     }
 
-    document.addEventListener('DOMContentLoaded', () => {
-        renderizarPacks();
-        seleccionarPack(packSeleccionado);
-        document.getElementById('inputCantidadRango').addEventListener('input', (evento) => sincronizarCantidad(evento.target));
-        document.getElementById('inputCantidadNumero').addEventListener('input', (evento) => sincronizarCantidad(evento.target));
-        document.getElementById('btnIrRuleta').addEventListener('click', iniciarVistaRuleta);
-    });
+    function seleccionarPack(idPack) {
+        const pack = packs.find((candidato) => candidato.id === idPack);
+        if (!pack) return;
+        packSeleccionado = pack;
+        config.packId = pack.id;
+        guardarConfig();
+        renderizarControlesSetup();
+    }
+
+    function sincronizarCantidad(valor) {
+        if (!packSeleccionado.cantidadAjustable) return;
+        const cantidad = limitarEntero(valor, packSeleccionado.min, packSeleccionado.max, packSeleccionado.cantidadDefault);
+        dom.inputCantidadRango.value = cantidad;
+        dom.inputCantidadNumero.value = cantidad;
+        config.cantidades[packSeleccionado.id] = cantidad;
+        guardarConfig();
+    }
+
+    function obtenerAutoRestanteActualMs() {
+        if (autoTimeout !== null) {
+            return Math.max(0, autoRestanteMs - (Date.now() - autoInicioMs));
+        }
+        return Math.max(0, autoRestanteMs);
+    }
+
+    function cancelarCuentaAuto(actualizar) {
+        if (autoTimeout !== null) {
+            clearTimeout(autoTimeout);
+            autoTimeout = null;
+        }
+        if (autoIntervaloUI !== null) {
+            clearInterval(autoIntervaloUI);
+            autoIntervaloUI = null;
+        }
+        autoRestanteMs = 0;
+        if (actualizar !== false) actualizarEstadoUI();
+    }
+
+    function activarCuentaAuto() {
+        if (autoTimeout !== null || autoRestanteMs <= 0) return;
+        autoInicioMs = Date.now();
+        autoTimeout = setTimeout(() => {
+            autoTimeout = null;
+            autoRestanteMs = 0;
+            if (autoIntervaloUI !== null) {
+                clearInterval(autoIntervaloUI);
+                autoIntervaloUI = null;
+            }
+            if (estado === 'espera' && !pausado && config.auto) {
+                girarRuleta();
+            }
+        }, autoRestanteMs);
+        autoIntervaloUI = setInterval(actualizarEstadoUI, 200);
+    }
+
+    function iniciarCuentaAuto() {
+        cancelarCuentaAuto(false);
+        if (!config.auto || estado !== 'espera' || itemsRuleta.length === 0) {
+            actualizarEstadoUI();
+            return;
+        }
+        autoRestanteMs = config.segundosAuto * 1000;
+        if (!pausado) activarCuentaAuto();
+        actualizarEstadoUI();
+    }
+
+    function pausarCuentaAuto() {
+        if (autoTimeout !== null) {
+            clearTimeout(autoTimeout);
+            autoTimeout = null;
+            autoRestanteMs = Math.max(0, autoRestanteMs - (Date.now() - autoInicioMs));
+        }
+        if (autoIntervaloUI !== null) {
+            clearInterval(autoIntervaloUI);
+            autoIntervaloUI = null;
+        }
+    }
+
+    function limpiarTemporizadorExhibicion() {
+        if (exhibicionTimeout !== null) {
+            clearTimeout(exhibicionTimeout);
+            exhibicionTimeout = null;
+        }
+        exhibicionRestanteMs = 0;
+    }
+
+    function activarTemporizadorExhibicion() {
+        if (exhibicionTimeout !== null || exhibicionRestanteMs <= 0) return;
+        exhibicionInicioMs = Date.now();
+        exhibicionTimeout = setTimeout(() => {
+            exhibicionTimeout = null;
+            exhibicionRestanteMs = 0;
+            cerrarRevelacion();
+        }, exhibicionRestanteMs);
+    }
+
+    function iniciarTemporizadorExhibicion() {
+        limpiarTemporizadorExhibicion();
+        exhibicionRestanteMs = config.segundosExhibicion * 1000;
+        dom.notaRevelacion.textContent = 'Se cerrará automáticamente en ' + config.segundosExhibicion + ' s o al pulsar “Listo, seguir”.';
+        if (!pausado) activarTemporizadorExhibicion();
+    }
+
+    function pausarTemporizadorExhibicion() {
+        if (exhibicionTimeout !== null) {
+            clearTimeout(exhibicionTimeout);
+            exhibicionTimeout = null;
+            exhibicionRestanteMs = Math.max(0, exhibicionRestanteMs - (Date.now() - exhibicionInicioMs));
+        }
+    }
+
+    function renderizarHistorial() {
+        dom.historial.textContent = '';
+        dom.textoVacioHistorial.style.display = historial.length ? 'none' : 'block';
+
+        historial.forEach((item) => {
+            const fila = document.createElement('div');
+            fila.className = 'item-historial';
+
+            const orden = document.createElement('span');
+            orden.className = 'orden';
+            orden.textContent = '#' + item.orden;
+
+            const mini = document.createElement('div');
+            mini.className = 'mini';
+            mini.style.backgroundColor = item.color;
+            mini.textContent = item.etiqueta;
+
+            const etiqueta = document.createElement('span');
+            etiqueta.className = 'etiqueta-historial';
+            etiqueta.textContent = packSeleccionado.tipo === 'numeros' ? 'Número ' + item.etiqueta : 'Letra ' + item.etiqueta;
+
+            fila.appendChild(orden);
+            fila.appendChild(mini);
+            fila.appendChild(etiqueta);
+            dom.historial.appendChild(fila);
+        });
+    }
+
+    function actualizarContadorYBadge() {
+        dom.contadorQuedan.textContent = String(itemsRuleta.length);
+        dom.badgePartida.textContent = packSeleccionado.nombre + ' · ' + itemsRuleta.length + ' / ' + totalInicial;
+        dom.textoRelleno.textContent = packSeleccionado.icono + ' ' + packSeleccionado.nombre;
+    }
+
+    function actualizarPanelLateral() {
+        dom.textoModo.textContent = config.eliminacion ? 'Con eliminación' : 'Normal';
+        dom.textoAutoPanel.textContent = config.auto ? 'Activado' : 'Desactivado';
+        dom.textoSegundosAutoPanel.textContent = 'cada ' + config.segundosAuto + ' s';
+        dom.textoPausa.textContent = pausado ? '▶ Reanudar' : '⏸ Pausar';
+        dom.btnPausa.classList.toggle('pausado', pausado);
+    }
+
+    function actualizarEstadoUI() {
+        dom.estadoRuleta.textContent = '';
+        const restanteAutoMs = obtenerAutoRestanteActualMs();
+        let textoBase = 'En espera';
+
+        if (estado === 'girando') textoBase = pausado ? 'Girando · pausa al terminar' : 'Girando...';
+        if (estado === 'revelando') textoBase = 'Mostrando ítem';
+        if (estado === 'fin') textoBase = 'Ruleta vacía';
+        if (pausado && estado !== 'fin' && estado !== 'girando') textoBase = 'Pausado';
+
+        dom.estadoRuleta.appendChild(document.createTextNode(textoBase));
+
+        if ((estado === 'espera' || pausado) && restanteAutoMs > 0) {
+            const segundos = Math.max(1, Math.ceil(restanteAutoMs / 1000));
+            dom.estadoRuleta.appendChild(document.createTextNode(' · '));
+            const auto = document.createElement('span');
+            auto.className = 'auto';
+            auto.textContent = '⏱ Auto-giro en ' + segundos + ' s';
+            dom.estadoRuleta.appendChild(auto);
+        }
+
+        dom.btnGirar.disabled = !(estado === 'espera' && !pausado && itemsRuleta.length > 0);
+        actualizarPanelLateral();
+    }
+
+    function actualizarInterfaz() {
+        actualizarContadorYBadge();
+        renderizarHistorial();
+        actualizarEstadoUI();
+    }
+
+    function girarRuleta() {
+        if (estado !== 'espera' || pausado || itemsRuleta.length === 0) return;
+
+        cancelarCuentaAuto(false);
+        estado = 'girando';
+        actualizarEstadoUI();
+
+        // El ganador se define antes de animar; la animación solo aterriza en ese índice.
+        indiceGanador = enteroAleatorioSinSesgo(itemsRuleta.length);
+        const idGiro = idPartida;
+
+        ruleta.girarHacia(indiceGanador, { onTick: reproducirTick }).then(() => {
+            if (idGiro !== idPartida || estado !== 'girando') return;
+            mostrarRevelacion();
+        });
+    }
+
+    function mostrarRevelacion() {
+        itemGanador = itemsRuleta[indiceGanador];
+        if (!itemGanador) {
+            estado = 'espera';
+            actualizarInterfaz();
+            return;
+        }
+
+        estado = 'revelando';
+        const orden = historial.length + 1;
+        dom.numeroSalida.textContent = 'Salida #' + orden;
+        dom.tituloRevelacion.textContent = packSeleccionado.icono + ' ' + packSeleccionado.nombre;
+        dom.textoRevelacion.textContent = itemGanador.etiqueta;
+        dom.mediaGrande.style.background = itemGanador.color;
+        mostrarModal(dom.modalRevelacion);
+        iniciarTemporizadorExhibicion();
+        actualizarEstadoUI();
+    }
+
+    function cerrarRevelacion() {
+        if (estado !== 'revelando' || !itemGanador) return;
+
+        limpiarTemporizadorExhibicion();
+        cerrarModal(dom.modalRevelacion);
+
+        const orden = historial.length + 1;
+        historial.unshift({
+            id: itemGanador.id,
+            etiqueta: itemGanador.etiqueta,
+            color: itemGanador.color,
+            orden: orden
+        });
+
+        if (config.eliminacion) {
+            itemsRuleta.splice(indiceGanador, 1);
+        }
+        ruleta.dibujar(itemsRuleta);
+
+        itemGanador = null;
+        indiceGanador = -1;
+
+        if (itemsRuleta.length === 0) {
+            estado = 'fin';
+            cancelarCuentaAuto(false);
+            mostrarModal(dom.modalFin);
+        } else {
+            estado = 'espera';
+            if (config.auto) iniciarCuentaAuto();
+        }
+
+        actualizarInterfaz();
+    }
+
+    function alternarPausa() {
+        if (estado === 'fin') return;
+        pausado = !pausado;
+
+        if (pausado) {
+            pausarCuentaAuto();
+            pausarTemporizadorExhibicion();
+        } else {
+            if (estado === 'espera' && autoRestanteMs > 0) activarCuentaAuto();
+            if (estado === 'revelando' && exhibicionRestanteMs > 0) activarTemporizadorExhibicion();
+        }
+
+        actualizarEstadoUI();
+        mostrarToast(pausado ? 'Ruleta en pausa' : 'Ruleta reanudada', 1500);
+    }
+
+    function alternarModo() {
+        config.eliminacion = !config.eliminacion;
+        guardarConfig();
+        actualizarPanelLateral();
+        renderizarControlesSetup();
+        mostrarToast(config.eliminacion ? 'Modo con eliminación' : 'Modo normal', 1600);
+    }
+
+    function alternarAuto() {
+        config.auto = !config.auto;
+        guardarConfig();
+
+        if (!config.auto) {
+            cancelarCuentaAuto();
+        } else if (estado === 'espera') {
+            iniciarCuentaAuto();
+        }
+
+        actualizarPanelLateral();
+        renderizarControlesSetup();
+        mostrarToast(config.auto ? 'Giro automático activado' : 'Giro automático desactivado', 1600);
+    }
+
+    function armarPartida() {
+        idPartida++;
+        cancelarCuentaAuto(false);
+        limpiarTemporizadorExhibicion();
+        cerrarModal(dom.modalRevelacion);
+        cerrarModal(dom.modalFin);
+
+        packSeleccionado = packs.find((pack) => pack.id === config.packId) || packs[0];
+        itemsRuleta = packSeleccionado.generar(obtenerCantidadPack(packSeleccionado));
+        totalInicial = itemsRuleta.length;
+        historial = [];
+        estado = 'espera';
+        pausado = false;
+        indiceGanador = -1;
+        itemGanador = null;
+
+        dom.pantallaSetup.style.display = 'none';
+        dom.pantallaJuego.style.display = 'flex';
+        dom.badgePartida.style.display = 'block';
+
+        if (!ruleta) ruleta = crearRuleta(dom.canvasRuleta);
+        requestAnimationFrame(() => {
+            ruleta.redimensionar();
+            ruleta.dibujar(itemsRuleta);
+        });
+
+        actualizarInterfaz();
+    }
+
+    function reiniciarPartida() {
+        idPartida++;
+        cancelarCuentaAuto(false);
+        limpiarTemporizadorExhibicion();
+        cerrarModal(dom.modalRevelacion);
+        cerrarModal(dom.modalFin);
+
+        itemsRuleta = packSeleccionado.generar(obtenerCantidadPack(packSeleccionado));
+        totalInicial = itemsRuleta.length;
+        historial = [];
+        estado = 'espera';
+        pausado = false;
+        indiceGanador = -1;
+        itemGanador = null;
+
+        ruleta.dibujar(itemsRuleta);
+        actualizarInterfaz();
+        if (config.auto) iniciarCuentaAuto();
+        mostrarToast('Ruleta reiniciada', 1800);
+    }
+
+    function pedirReinicio() {
+        mostrarConfirmacion('Reiniciar ruleta', 'Se restaurarán todos los ítems y se vaciará el historial. ¿Continuar?', reiniciarPartida);
+    }
+
+    function volverAlSetup() {
+        idPartida++;
+        cancelarCuentaAuto(false);
+        limpiarTemporizadorExhibicion();
+        cerrarModal(dom.modalRevelacion);
+        cerrarModal(dom.modalFin);
+
+        estado = 'espera';
+        pausado = false;
+        dom.pantallaJuego.style.display = 'none';
+        dom.pantallaSetup.style.display = 'flex';
+        dom.badgePartida.style.display = 'none';
+        renderizarControlesSetup();
+    }
+
+    function pedirVolverAlSetup() {
+        mostrarConfirmacion('Volver a configuración', 'La partida actual se descartará y volverás al setup. ¿Continuar?', volverAlSetup);
+    }
+
+    function actualizarSegundosAuto(valor) {
+        config.segundosAuto = limitarEntero(valor, 3, 120, 10);
+        dom.inputSegundosAuto.value = config.segundosAuto;
+        guardarConfig();
+        actualizarPanelLateral();
+    }
+
+    function actualizarSegundosExhibicion(valor) {
+        config.segundosExhibicion = limitarEntero(valor, 2, 60, 5);
+        dom.inputSegundosExhibicion.value = config.segundosExhibicion;
+        guardarConfig();
+    }
+
+    function activarControlLateral(elemento, accion) {
+        elemento.addEventListener('click', accion);
+        elemento.addEventListener('keydown', (evento) => {
+            if (evento.key === 'Enter' || evento.key === ' ') {
+                evento.preventDefault();
+                accion();
+            }
+        });
+    }
+
+    function inicializarEventos() {
+        dom.inputCantidadRango.addEventListener('input', (evento) => sincronizarCantidad(evento.target.value));
+        dom.inputCantidadNumero.addEventListener('input', (evento) => sincronizarCantidad(evento.target.value));
+        dom.inputSegundosAuto.addEventListener('change', (evento) => actualizarSegundosAuto(evento.target.value));
+        dom.inputSegundosExhibicion.addEventListener('change', (evento) => actualizarSegundosExhibicion(evento.target.value));
+
+        dom.toggleEliminacion.addEventListener('click', () => {
+            config.eliminacion = !config.eliminacion;
+            guardarConfig();
+            renderizarControlesSetup();
+            actualizarPanelLateral();
+        });
+
+        dom.toggleAuto.addEventListener('click', () => {
+            config.auto = !config.auto;
+            guardarConfig();
+            renderizarControlesSetup();
+            actualizarPanelLateral();
+        });
+
+        dom.btnIrRuleta.addEventListener('click', () => {
+            sincronizarCantidad(dom.inputCantidadNumero.value);
+            actualizarSegundosAuto(dom.inputSegundosAuto.value);
+            actualizarSegundosExhibicion(dom.inputSegundosExhibicion.value);
+            guardarConfig();
+            armarPartida();
+        });
+
+        dom.btnGirar.addEventListener('click', girarRuleta);
+        dom.btnListoRevelacion.addEventListener('click', cerrarRevelacion);
+        dom.btnReiniciarFin.addEventListener('click', reiniciarPartida);
+
+        activarControlLateral(dom.btnModo, alternarModo);
+        activarControlLateral(dom.btnAuto, alternarAuto);
+        activarControlLateral(dom.btnPausa, alternarPausa);
+        activarControlLateral(dom.btnReiniciar, pedirReinicio);
+        activarControlLateral(dom.btnConfig, pedirVolverAlSetup);
+
+        dom.btnConfirmarAccion.addEventListener('click', () => {
+            const accion = accionConfirmacionPendiente;
+            cerrarConfirmacion();
+            if (accion) accion();
+        });
+        dom.btnCancelarConfirmacion.addEventListener('click', cerrarConfirmacion);
+
+        dom.modalConfirmacion.addEventListener('click', (evento) => {
+            if (evento.target === dom.modalConfirmacion) cerrarConfirmacion();
+        });
+        dom.modalRevelacion.addEventListener('click', (evento) => {
+            if (evento.target === dom.modalRevelacion) cerrarRevelacion();
+        });
+
+        document.addEventListener('keydown', (evento) => {
+            const esEspacio = evento.key === ' ' || evento.code === 'Space';
+            if (!esEspacio && evento.key !== 'Enter') return;
+            if (dom.pantallaJuego.style.display === 'none') return;
+            const objetivo = evento.target;
+            if (objetivo && objetivo.closest && objetivo.closest('input, textarea, select, button, [role="button"]')) return;
+            evento.preventDefault();
+            girarRuleta();
+        });
+    }
+
+    inicializarEventos();
+    renderizarControlesSetup();
 })();
