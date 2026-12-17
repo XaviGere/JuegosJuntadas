@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Mockup Bingo - Arcade</title>
+<!-- Mockup estático: usa el CSS de Trivia como base para mantener el estilo -->
+<link rel="stylesheet" href="../../src/frontend/Juegos/Trivia/style.css">
+<style>
+    /* Historial (panel izquierdo) */
+    .panel-equipos h2 { margin: 0; }
+    .contador-quedan { background: var(--bg-color); border-radius: 10px; padding: 12px; text-align: center; font-weight: bold; }
+    .contador-quedan b { font-size: 28px; display: block; color: var(--primary-color); }
+    .item-historial { display: flex; align-items: center; gap: 12px; padding: 8px 10px; background: var(--bg-color); border-radius: 8px; font-weight: bold; font-size: 14px; }
+    .item-historial .orden { color: #7f8c8d; width: 22px; font-weight: 900; font-size: 13px; }
+    .mini { width: 42px; height: 42px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 24px; flex-shrink: 0; }
+    .tipo { margin-left: auto; font-size: 12px; opacity: .6; }
+
+    /* Ruleta */
+    .caja-ruleta { display: flex; flex-direction: column; align-items: center; gap: 22px; }
+    .ruleta-wrap { position: relative; width: 470px; height: 470px; }
+    .ruleta-wrap svg { width: 100%; height: 100%; filter: drop-shadow(0 15px 25px rgba(0,0,0,.18)); }
+    .puntero { position: absolute; top: -14px; left: 50%; transform: translateX(-50%); width: 0; height: 0; border-left: 20px solid transparent; border-right: 20px solid transparent; border-top: 38px solid #2c3e50; z-index: 2; filter: drop-shadow(0 3px 2px rgba(0,0,0,.3)); }
+    .centro-ruleta { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); width: 96px; height: 96px; border-radius: 50%; background: var(--card-bg); border: 6px solid #2c3e50; display: flex; align-items: center; justify-content: center; font-size: 38px; box-shadow: 0 4px 10px rgba(0,0,0,.2); }
+    .estado-ruleta { font-size: 15px; color: #7f8c8d; font-weight: bold; }
+    .estado-ruleta .auto { color: #e67e22; }
+    .btn-girar { width: 300px; font-size: 24px; padding: 18px; }
+
+    .btn-relleno { background: #9b59b6; box-shadow: 0 5px 0 #8e44ad; cursor: default; }
+    .btn-modo { background: #16a085; box-shadow: 0 5px 0 #117964; }
+    .btn-auto { background: #f39c12; box-shadow: 0 5px 0 #d35400; }
+    .btn-auto .seg { display: inline-block; background: rgba(255,255,255,.25); padding: 2px 10px; border-radius: 12px; margin-top: 6px; font-size: 14px; }
+
+    /* Revelación */
+    .modal-overlay { z-index: 10; }
+    .modal-overlay.visible { display: flex; }
+    .revelar { background: var(--card-bg); border-radius: 20px; padding: 28px; width: 720px; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,.4); }
+    .revelar .numero-salida { font-size: 13px; letter-spacing: 1px; color: #7f8c8d; font-weight: bold; text-transform: uppercase; }
+    .revelar h2 { font-size: 32px; margin: 6px 0 18px; }
+    .media-grande { height: 360px; border-radius: 14px; background: #111; display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden; }
+    .media-grande .emoji { font-size: 190px; }
+    .controles-video { position: absolute; bottom: 0; left: 0; right: 0; padding: 12px 16px; background: linear-gradient(transparent, rgba(0,0,0,.75)); display: flex; align-items: center; gap: 12px; color: #fff; font-weight: bold; font-size: 14px; }
+    .barra { flex: 1; height: 6px; background: rgba(255,255,255,.3); border-radius: 3px; }
+    .barra div { width: 42%; height: 100%; background: var(--danger-color); border-radius: 3px; }
+    .nota-revelar { margin-top: 14px; font-size: 13px; color: #95a5a6; }
+
+    /* Setup */
+    .grid-packs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 10px 0 22px; }
+    .tarjeta-pack { border: 2px solid var(--border-color); border-radius: 12px; padding: 18px 10px; background: var(--bg-color); cursor: pointer; }
+    .tarjeta-pack.activa { border-color: var(--primary-color); box-shadow: 0 0 0 3px rgba(52,152,219,.2); background: var(--card-bg); }
+    .tarjeta-pack .ico { font-size: 34px; }
+    .tarjeta-pack h4 { margin: 8px 0 2px; }
+    .tarjeta-pack p { margin: 0; font-size: 12px; color: #7f8c8d; }
+    .tarjeta-pack.nuevo { border-style: dashed; color: var(--primary-color); }
+    .opcion-fila { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; background: var(--bg-color); border-radius: 10px; margin-bottom: 10px; text-align: left; }
+    .opcion-fila small { display: block; color: #7f8c8d; font-weight: normal; }
+    .toggle { width: 46px; height: 26px; border-radius: 13px; background: var(--success-color); position: relative; flex-shrink: 0; }
+    .toggle::after { content: ""; position: absolute; right: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; }
+    .toggle.off { background: #bdc3c7; } .toggle.off::after { right: auto; left: 3px; }
+    .input-seg { width: 70px; padding: 6px; border-radius: 6px; border: 1px solid var(--border-color); text-align: center; font-weight: bold; margin-right: 10px; }
+</style>
+</head>
+<body>
+<header class="navbar">
+    <div class="nav-izq">
+        <a class="btn-volver">⬅ Volver al Hub</a>
+        <h1>🎡 Bingo</h1>
+    </div>
+    <div class="nav-der"><div class="ronda-badge" id="badge">Bingo de Memes · 7 / 24</div></div>
+</header>
+
+<div class="layout-juego">
+    <!-- SETUP -->
+    <div class="pantalla-centrada" id="vSetup" style="display:none">
+        <div class="setup-caja">
+            <h2>Elegí el relleno de la ruleta</h2>
+            <p class="subtitulo">Números, letras o tus propios packs de fotos, videos y canciones.</p>
+            <div class="grid-packs">
+                <div class="tarjeta-pack"><div class="ico">🔢</div><h4>Números</h4><p>1 – 90</p></div>
+                <div class="tarjeta-pack"><div class="ico">🔤</div><h4>Letras</h4><p>A – Z</p></div>
+                <div class="tarjeta-pack activa"><div class="ico">😂</div><h4>Memes</h4><p>24 ítems · foto/video</p></div>
+                <div class="tarjeta-pack"><div class="ico">🎵</div><h4>Canciones</h4><p>30 temas · audio</p></div>
+                <div class="tarjeta-pack"><div class="ico">🎬</div><h4>Escenas</h4><p>12 ítems · video</p></div>
+                <div class="tarjeta-pack nuevo"><div class="ico">＋</div><h4>Crear pack</h4><p>Subí tus archivos</p></div>
+            </div>
+            <div class="opcion-fila"><b>Con eliminación<small>El ítem que sale se quita de la ruleta</small></b><div class="toggle"></div></div>
+            <div class="opcion-fila"><b>Giro automático<small>Gira solo después de mostrar cada ítem</small></b><div><input class="input-seg" value="10 s"><span class="toggle" style="display:inline-block;vertical-align:middle"></span></div></div>
+            <button class="btn-gigante btn-exito" style="margin-top:12px">Ir a la Ruleta ➔</button>
+        </div>
+    </div>
+
+    <!-- JUEGO -->
+    <div class="pantalla-juego" id="vJuego">
+        <aside class="panel-equipos">
+            <h2>Ya salieron</h2>
+            <div class="contador-quedan"><b>17</b>quedan en la ruleta</div>
+            <div id="historial" style="display:flex;flex-direction:column;gap:8px"></div>
+        </aside>
+
+        <main class="panel-tablero">
+            <div class="caja-ruleta">
+                <div class="ruleta-wrap">
+                    <div class="puntero"></div>
+                    <svg id="ruleta" viewBox="-250 -250 500 500"></svg>
+                    <div class="centro-ruleta">🎡</div>
+                </div>
+                <div class="estado-ruleta">En espera · <span class="auto">⏱ Auto-giro en 7 s</span></div>
+                <button class="btn-gigante btn-primario btn-girar">🎡 Girar</button>
+            </div>
+        </main>
+
+        <aside class="panel-lateral">
+            <div class="btn-lateral btn-relleno"><span>RELLENO</span><div>😂 Memes</div></div>
+            <div class="btn-lateral btn-modo"><span>MODO</span><div>Con eliminación</div></div>
+            <div class="btn-lateral btn-auto"><span>GIRO AUTOMÁTICO</span><div>Activado</div><div class="seg">cada 10 s</div></div>
+            <div class="btn-lateral btn-pausa" style="background:#34495e;box-shadow:0 5px 0 #22303d"><span>CONTROL</span><div>⏸ Pausar</div></div>
+            <div class="btn-lateral btn-reiniciar"><span>RULETA</span><div>Reiniciar</div></div>
+            <div class="btn-lateral btn-config"><span>AJUSTES</span><div>⚙️ Configuración</div></div>
+        </aside>
+    </div>
+</div>
+
+<!-- REVELACIÓN -->
+<div class="modal-overlay" id="vRevelar">
+    <div class="revelar">
+        <div class="numero-salida">Salida #8 · Video</div>
+        <h2>😼 Gato sorprendido</h2>
+        <div class="media-grande" style="background:linear-gradient(135deg,#f6d365,#fda085)">
+            <span class="emoji">😼</span>
+            <div class="controles-video">⏸ <span>0:03</span><div class="barra"><div></div></div><span>0:07</span> 🔊 ⛶</div>
+        </div>
+        <p class="nota-revelar">Al terminar el video se quita de la ruleta y vuelve a quedar en espera.</p>
+        <div class="modal-botones-fila" style="margin-top:10px">
+            <button class="btn-cancelar">↺ Repetir</button>
+            <button class="btn-guardar">✔ Listo, seguir</button>
+        </div>
+    </div>
+</div>
+
+<script>
+// Datos de ejemplo (emoji como placeholder de miniaturas)
+const items = ['😼','🐸','🐶','🤡','🗿','🦆','😎','🍌','👽','🐒','🥶','🔥','🧀','🐢','💀','🦖','🤠'];
+const colores = ['#3498db','#e74c3c','#f1c40f','#9b59b6','#2ecc71','#e67e22','#1abc9c','#e84393'];
+const svg = document.getElementById('ruleta');
+const n = items.length, R = 240, paso = 2 * Math.PI / n, giro = -0.35;
+let html = '';
+items.forEach((e, i) => {
+    const a0 = i * paso + giro - Math.PI / 2, a1 = a0 + paso;
+    const x0 = R * Math.cos(a0), y0 = R * Math.sin(a0), x1 = R * Math.cos(a1), y1 = R * Math.sin(a1);
+    html += `<path d="M0 0 L${x0} ${y0} A${R} ${R} 0 0 1 ${x1} ${y1} Z" fill="${colores[i % colores.length]}" stroke="#fff" stroke-width="3"/>`;
+    const am = a0 + paso / 2, rm = 172;
+    const cx = rm * Math.cos(am), cy = rm * Math.sin(am);
+    html += `<circle cx="${cx}" cy="${cy}" r="27" fill="#fff" opacity=".95"/>`;
+    html += `<text x="${cx}" y="${cy + 11}" font-size="32" text-anchor="middle">${e}</text>`;
+});
+html += `<circle r="${R}" fill="none" stroke="#2c3e50" stroke-width="10"/>`;
+svg.innerHTML = html;
+
+const hist = [['🐱','Bailando en la cocina','🎵'],['😭','Llorando en la ducha','🖼️'],['🧔','Chad','🖼️'],['🐕','Doge','🖼️'],['🙀','Nooo','🎬'],['🦜','Loro gritón','🎬'],['🧙','Tú no pasarás','🔊']];
+document.getElementById('historial').innerHTML = hist.map((h, i) =>
+    `<div class="item-historial"><span class="orden">#${7 - i}</span><div class="mini" style="background:${colores[i]}33">${h[0]}</div>${h[1]}<span class="tipo">${h[2]}</span></div>`).join('');
+
+// Vista según ?vista=setup|ruleta|revelar
+const vista = new URLSearchParams(location.search).get('vista') || 'ruleta';
+if (vista === 'setup') { document.getElementById('vSetup').style.display = 'flex'; document.getElementById('vJuego').style.display = 'none'; document.getElementById('badge').style.display = 'none'; }
+if (vista === 'revelar') document.getElementById('vRevelar').classList.add('visible');
+</script>
+</body>
+</html>
