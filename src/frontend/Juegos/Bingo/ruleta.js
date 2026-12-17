@@ -10,6 +10,7 @@
         let anchoCss = 0;
         let altoCss = 0;
         let frameAnimacion = null;
+        let cancelarAnimacionActual = null;
 
         function colorCss(variable, fallback) {
             const valor = getComputedStyle(document.body).getPropertyValue(variable).trim();
@@ -124,6 +125,8 @@
         }
 
         function dibujar(nuevosItems) {
+            // Redibujar con otro conjunto cancela un giro viejo para que no pise la nueva vista.
+            if (cancelarAnimacionActual) cancelarAnimacionActual();
             items = Array.isArray(nuevosItems) ? nuevosItems.slice() : [];
             dibujarActual();
         }
@@ -141,11 +144,8 @@
                     return;
                 }
 
-                // La UI impide giros simultáneos; si igualmente ocurre, se cancela el frame anterior.
-                if (frameAnimacion !== null) {
-                    cancelAnimationFrame(frameAnimacion);
-                    frameAnimacion = null;
-                }
+                // La UI impide giros simultáneos; si igualmente ocurre, se cancela el anterior.
+                if (cancelarAnimacionActual) cancelarAnimacionActual();
 
                 const paso = DOS_PI / items.length;
                 const desvio = (Math.random() * 0.56 - 0.28) * paso;
@@ -159,6 +159,15 @@
                 const duracion = opciones.duracion || 4500;
                 const instanteInicial = performance.now();
                 let ultimoCruce = Math.floor(rotacionInicial / paso);
+
+                cancelarAnimacionActual = () => {
+                    if (frameAnimacion !== null) {
+                        cancelAnimationFrame(frameAnimacion);
+                        frameAnimacion = null;
+                    }
+                    cancelarAnimacionActual = null;
+                    resolve(false);
+                };
 
                 function animar(ahora) {
                     const progreso = Math.min(1, (ahora - instanteInicial) / duracion);
@@ -180,8 +189,9 @@
                     } else {
                         rotacion = rotacionInicial + deltaTotal;
                         frameAnimacion = null;
+                        cancelarAnimacionActual = null;
                         dibujarActual();
-                        resolve();
+                        resolve(true);
                     }
                 }
 

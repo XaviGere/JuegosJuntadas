@@ -518,8 +518,8 @@
         indiceGanador = enteroAleatorioSinSesgo(itemsRuleta.length);
         const idGiro = idPartida;
 
-        ruleta.girarHacia(indiceGanador, { onTick: reproducirTick }).then(() => {
-            if (idGiro !== idPartida || estado !== 'girando') return;
+        ruleta.girarHacia(indiceGanador, { onTick: reproducirTick }).then((giroCompleto) => {
+            if (!giroCompleto || idGiro !== idPartida || estado !== 'girando') return;
             mostrarRevelacion();
         });
     }
@@ -768,6 +768,7 @@
             const esEspacio = evento.key === ' ' || evento.code === 'Space';
             if (!esEspacio && evento.key !== 'Enter') return;
             if (dom.pantallaJuego.style.display === 'none') return;
+            if (dom.modalConfirmacion.classList.contains('visible') || dom.modalRevelacion.classList.contains('visible') || dom.modalFin.classList.contains('visible')) return;
             const objetivo = evento.target;
             if (objetivo && objetivo.closest && objetivo.closest('input, textarea, select, button, [role="button"]')) return;
             evento.preventDefault();
