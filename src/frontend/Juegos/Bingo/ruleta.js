@@ -62,24 +62,28 @@
                     ctx.strokeStyle = '#ffffff';
                     ctx.stroke();
 
-                    // Etiqueta radial: gira junto con el segmento, como en una ruleta física.
+                    // Etiqueta radial: termina pegada al aro, donde el segmento es más ancho.
                     const anguloMedio = inicio + paso / 2;
-                    const radioTexto = radio * 0.68;
+                    const anchoAro = Math.max(8, radio * 0.045);
+                    const radioInteriorAro = radio - anchoAro;
+                    const margenExterior = Math.max(3, radio * 0.012);
+                    const radioTexto = radioInteriorAro - margenExterior;
                     const x = cx + Math.cos(anguloMedio) * radioTexto;
                     const y = cy + Math.sin(anguloMedio) * radioTexto;
-                    const anchoCuerda = paso * radioTexto;
-                    let tamañoFuente = Math.max(6.5, Math.min(28, radio * 0.1, anchoCuerda * 0.95));
+                    const anchoCuerda = 2 * radioTexto * Math.sin(paso / 2);
+                    let tamañoFuente = Math.max(7, Math.min(30, radio * 0.115, anchoCuerda * 0.9));
                     const etiqueta = String(item.etiqueta || '');
 
                     ctx.save();
                     ctx.translate(x, y);
                     ctx.rotate(anguloMedio);
-                    ctx.textAlign = 'center';
+                    ctx.textAlign = 'right';
                     ctx.textBaseline = 'middle';
                     ctx.font = '900 ' + tamañoFuente + 'px "Segoe UI", sans-serif';
 
-                    // Reduce un poco si la etiqueta supera el largo radial disponible.
-                    while (ctx.measureText(etiqueta).width > radio * 0.34 && tamañoFuente > 6.5) {
+                    // Reduce si la etiqueta supera el largo radial útil hasta el centro.
+                    const largoRadialDisponible = Math.max(24, radioTexto - radio * 0.24);
+                    while (ctx.measureText(etiqueta).width > largoRadialDisponible && tamañoFuente > 6.5) {
                         tamañoFuente -= 0.5;
                         ctx.font = '900 ' + tamañoFuente + 'px "Segoe UI", sans-serif';
                     }
