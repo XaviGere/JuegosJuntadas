@@ -52,6 +52,26 @@ body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; 
 .control-cantidad input[type="number"], .input-seg { width: 70px; padding: 7px; border-radius: 6px; border: 1px solid var(--border-color); text-align: center; font-weight: bold; background: var(--card-bg); color: var(--text-color); box-sizing: border-box; }
 .control-auto { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
 .unidad-seg { color: #7f8c8d; font-weight: bold; }
+
+.segmentado { display: flex; padding: 3px; gap: 3px; border-radius: 9px; background: var(--card-bg); border: 1px solid var(--border-color); flex-shrink: 0; }
+.segmento { border: none; border-radius: 7px; padding: 8px 12px; background: transparent; color: var(--text-color); font-weight: bold; cursor: pointer; }
+.segmento.activo { background: var(--primary-color); color: white; }
+.seleccion-manual { background: var(--bg-color); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; text-align: left; }
+.barra-seleccion { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
+.botones-seleccion { display: flex; gap: 8px; }
+.botones-seleccion button { border: 1px solid var(--border-color); border-radius: 7px; padding: 6px 10px; background: var(--card-bg); color: var(--text-color); font-weight: bold; cursor: pointer; }
+.botones-seleccion button:hover { border-color: var(--primary-color); }
+#contadorSeleccion { font-weight: bold; color: var(--primary-color); white-space: nowrap; }
+.aviso-seleccion { margin: 0 0 10px; color: var(--danger-color); font-weight: bold; font-size: 13px; }
+.grid-items-pack { display: grid; grid-template-columns: repeat(auto-fill, minmax(82px, 1fr)); gap: 8px; max-height: 285px; overflow-y: auto; padding-right: 4px; }
+.item-seleccion { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 6px; border: 2px solid transparent; border-radius: 10px; background: var(--card-bg); cursor: pointer; font-size: 12px; font-weight: bold; text-align: center; user-select: none; box-sizing: border-box; }
+.item-seleccion input { position: absolute; top: 5px; left: 5px; width: 16px; height: 16px; margin: 0; accent-color: var(--primary-color); z-index: 2; cursor: pointer; }
+.item-seleccion.marcado { border-color: var(--primary-color); box-shadow: 0 0 0 2px rgba(52,152,219,.16); }
+.miniatura-item { position: relative; width: 48px; height: 48px; border-radius: 10px; overflow: hidden; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.miniatura-item img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.fallback-miniatura { color: white; font-size: 10px; line-height: 1.1; padding: 3px; text-shadow: 0 1px 2px rgba(0,0,0,.45); overflow-wrap: anywhere; }
+.nombre-item { min-height: 28px; display: flex; align-items: center; overflow-wrap: anywhere; }
+
 .toggle { width: 46px; height: 26px; border-radius: 13px; background: var(--success-color); position: relative; flex-shrink: 0; border: none; padding: 0; cursor: pointer; }
 .toggle::after { content: ""; position: absolute; right: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: left .15s, right .15s; }
 .toggle.off { background: #bdc3c7; }
@@ -72,7 +92,9 @@ body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; 
 .historial { display: flex; flex-direction: column; gap: 8px; }
 .item-historial { display: flex; align-items: center; gap: 12px; padding: 8px 10px; background: var(--bg-color); border-radius: 8px; font-weight: bold; font-size: 14px; }
 .item-historial .orden { color: #7f8c8d; width: 28px; font-weight: 900; font-size: 13px; flex-shrink: 0; }
-.mini { width: 42px; height: 42px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 22px; flex-shrink: 0; color: white; text-shadow: 0 1px 2px rgba(0,0,0,.35); }
+.mini { width: 42px; height: 42px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 22px; flex-shrink: 0; color: white; text-shadow: 0 1px 2px rgba(0,0,0,.35); overflow: hidden; position: relative; }
+.mini img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.mini .fallback-miniatura { font-size: 9px; }
 .etiqueta-historial { min-width: 0; overflow-wrap: anywhere; }
 .texto-vacio { color: #7f8c8d; font-size: 14px; text-align: center; margin: 8px 0; }
 
@@ -111,10 +133,12 @@ body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; 
 .btn-guardar { background: var(--success-color); color: white; }
 .btn-cancelar { background: #95a5a6; color: white; }
 
-.revelar { background: var(--card-bg); border-radius: 20px; padding: 28px; width: 720px; max-width: 100%; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,.4); box-sizing: border-box; }
+.revelar { background: var(--card-bg); border-radius: 20px; padding: 28px; width: 720px; max-width: 100%; max-height: calc(100vh - 40px); overflow-y: auto; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,.4); box-sizing: border-box; }
 .revelar .numero-salida { font-size: 13px; letter-spacing: 1px; color: #7f8c8d; font-weight: bold; text-transform: uppercase; }
 .revelar h2 { font-size: 32px; margin: 6px 0 18px; }
 .media-grande { min-height: 300px; border-radius: 14px; display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden; }
+.media-grande.con-imagen { height: min(360px, 48vh); min-height: 210px; background: #101418; }
+.imagen-revelada { width: 100%; height: 100%; object-fit: contain; display: block; }
 .etiqueta-gigante { font-size: clamp(110px, 24vw, 220px); line-height: 1; color: white; font-weight: 900; text-shadow: 0 8px 24px rgba(0,0,0,.35); }
 .nota-revelar { margin-top: 14px; font-size: 13px; color: #95a5a6; }
 

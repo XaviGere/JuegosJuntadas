@@ -23,7 +23,7 @@
         <section id="pantallaSetup" class="pantalla-centrada">
             <div class="setup-caja">
                 <h2>Elegí el relleno de la ruleta</h2>
-                <p class="subtitulo">Números, letras y próximamente tus propios packs.</p>
+                <p class="subtitulo">Números, letras, emojis y animales; después, tus propios packs.</p>
 
                 <div class="grid-packs" id="gridPacks"></div>
 
@@ -33,6 +33,26 @@
                         <input type="range" id="inputCantidadRango" min="10" max="99" value="90">
                         <input type="number" id="inputCantidadNumero" min="10" max="99" value="90">
                     </div>
+                </div>
+
+                <div class="opcion-fila opcion-modo-seleccion" id="filaModoSeleccion" style="display:none;">
+                    <b>Selección de ítems<small>Al azar usa una muestra del pack; manual usa solo los marcados</small></b>
+                    <div class="segmentado" role="group" aria-label="Modo de selección de ítems">
+                        <button type="button" class="segmento activo" id="btnModoAzar" aria-pressed="true">Al azar</button>
+                        <button type="button" class="segmento" id="btnModoManual" aria-pressed="false">Elegir cuáles</button>
+                    </div>
+                </div>
+
+                <div class="seleccion-manual" id="panelSeleccionManual" style="display:none;">
+                    <div class="barra-seleccion">
+                        <div class="botones-seleccion">
+                            <button type="button" id="btnSeleccionarTodos">Todos</button>
+                            <button type="button" id="btnSeleccionarNinguno">Ninguno</button>
+                        </div>
+                        <span id="contadorSeleccion">0 seleccionados</span>
+                    </div>
+                    <p class="aviso-seleccion" id="avisoSeleccion" style="display:none;">Elegí al menos 5 ítems para poder empezar.</p>
+                    <div class="grid-items-pack" id="gridItemsPack"></div>
                 </div>
 
                 <div class="opcion-fila">

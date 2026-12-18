@@ -10,9 +10,23 @@
     }
 
     function configuracionPorDefecto() {
+        const cantidades = {};
+        const modosSeleccion = {};
+        const seleccion = {};
+
+        packs.forEach((pack) => {
+            if (pack.cantidadAjustable) cantidades[pack.id] = pack.cantidadDefault;
+            if (pack.seleccionable) {
+                modosSeleccion[pack.id] = 'azar';
+                seleccion[pack.id] = [];
+            }
+        });
+
         return {
             packId: 'numeros',
-            cantidades: { numeros: 90 },
+            cantidades: cantidades,
+            modosSeleccion: modosSeleccion,
+            seleccion: seleccion,
             eliminacion: true,
             auto: false,
             segundosAuto: 10,
@@ -46,6 +60,23 @@
                 );
             });
         }
+
+        packs.forEach((pack) => {
+            if (!pack.seleccionable) return;
+
+            if (datos.modosSeleccion && typeof datos.modosSeleccion === 'object') {
+                limpia.modosSeleccion[pack.id] = datos.modosSeleccion[pack.id] === 'manual' ? 'manual' : 'azar';
+            }
+
+            if (!datos.seleccion || typeof datos.seleccion !== 'object' || !Array.isArray(datos.seleccion[pack.id])) return;
+            const idsValidos = new Set(pack.generar(pack.max).map((item) => item.id));
+            const idsUnicos = [];
+            datos.seleccion[pack.id].forEach((id) => {
+                if (typeof id !== 'string' || !idsValidos.has(id) || idsUnicos.indexOf(id) !== -1) return;
+                idsUnicos.push(id);
+            });
+            limpia.seleccion[pack.id] = idsUnicos;
+        });
 
         if (typeof datos.eliminacion === 'boolean') limpia.eliminacion = datos.eliminacion;
         if (typeof datos.auto === 'boolean') limpia.auto = datos.auto;
@@ -103,6 +134,15 @@
         textoRangoCantidad: document.getElementById('textoRangoCantidad'),
         inputCantidadRango: document.getElementById('inputCantidadRango'),
         inputCantidadNumero: document.getElementById('inputCantidadNumero'),
+        filaModoSeleccion: document.getElementById('filaModoSeleccion'),
+        btnModoAzar: document.getElementById('btnModoAzar'),
+        btnModoManual: document.getElementById('btnModoManual'),
+        panelSeleccionManual: document.getElementById('panelSeleccionManual'),
+        btnSeleccionarTodos: document.getElementById('btnSeleccionarTodos'),
+        btnSeleccionarNinguno: document.getElementById('btnSeleccionarNinguno'),
+        contadorSeleccion: document.getElementById('contadorSeleccion'),
+        avisoSeleccion: document.getElementById('avisoSeleccion'),
+        gridItemsPack: document.getElementById('gridItemsPack'),
         toggleEliminacion: document.getElementById('toggleEliminacion'),
         toggleAuto: document.getElementById('toggleAuto'),
         inputSegundosAuto: document.getElementById('inputSegundosAuto'),
@@ -191,6 +231,17 @@
         return buffer[0] % maximo;
     }
 
+    function mezclarSinSesgo(elementos) {
+        const mezcla = elementos.slice();
+        for (let i = mezcla.length - 1; i > 0; i--) {
+            const j = enteroAleatorioSinSesgo(i + 1);
+            const temporal = mezcla[i];
+            mezcla[i] = mezcla[j];
+            mezcla[j] = temporal;
+        }
+        return mezcla;
+    }
+
     function obtenerVolumen() {
         try {
             const cruda = localStorage.getItem('arcade_config');
@@ -240,6 +291,61 @@
         return limitarEntero(guardada, pack.min, pack.max, pack.cantidadDefault);
     }
 
+    function obtenerCatalogoPack(pack) {
+        return pack.seleccionable ? pack.generar(pack.max) : [];
+    }
+
+    function obtenerModoSeleccion(pack) {
+        if (!pack.seleccionable) return 'azar';
+        return config.modosSeleccion && config.modosSeleccion[pack.id] === 'manual' ? 'manual' : 'azar';
+    }
+
+    function obtenerIdsSeleccionados(pack) {
+        if (!pack.seleccionable || !config.seleccion || !Array.isArray(config.seleccion[pack.id])) return [];
+        return config.seleccion[pack.id].filter((id, indice, ids) => typeof id === 'string' && ids.indexOf(id) === indice);
+    }
+
+    function guardarIdsSeleccionados(pack, ids) {
+        if (!pack.seleccionable) return;
+        if (!config.seleccion || typeof config.seleccion !== 'object') config.seleccion = {};
+        config.seleccion[pack.id] = ids.filter((id, indice) => typeof id === 'string' && ids.indexOf(id) === indice);
+        guardarConfig();
+    }
+
+    function construirItemsPartida(pack) {
+        if (!pack.seleccionable) return pack.generar(obtenerCantidadPack(pack));
+
+        const catalogo = obtenerCatalogoPack(pack);
+        if (obtenerModoSeleccion(pack) === 'manual') {
+            const idsMarcados = new Set(obtenerIdsSeleccionados(pack));
+            return catalogo.filter((item) => idsMarcados.has(item.id));
+        }
+
+        return mezclarSinSesgo(catalogo).slice(0, obtenerCantidadPack(pack));
+    }
+
+    function crearMiniaturaConFallback(item, clase) {
+        const contenedor = document.createElement('div');
+        contenedor.className = clase;
+        contenedor.style.backgroundColor = item.color || '#7f8c8d';
+
+        const fallback = document.createElement('span');
+        fallback.className = 'fallback-miniatura';
+        fallback.textContent = item.etiqueta;
+        contenedor.appendChild(fallback);
+
+        if (item.imagen) {
+            const imagen = document.createElement('img');
+            imagen.src = item.imagen;
+            imagen.alt = '';
+            imagen.loading = 'lazy';
+            imagen.addEventListener('error', () => imagen.remove());
+            contenedor.appendChild(imagen);
+        }
+
+        return contenedor;
+    }
+
     function crearTarjetaPack(pack) {
         const tarjeta = document.createElement('div');
         tarjeta.className = 'tarjeta-pack' + (pack.id === packSeleccionado.id ? ' activa' : '');
@@ -252,7 +358,7 @@
         const titulo = document.createElement('h4');
         titulo.textContent = pack.nombre;
         const descripcion = document.createElement('p');
-        descripcion.textContent = pack.tipo === 'numeros' ? '1 – N' : 'A – Z';
+        descripcion.textContent = pack.descripcion || '';
 
         tarjeta.appendChild(icono);
         tarjeta.appendChild(titulo);
@@ -301,12 +407,103 @@
         elemento.setAttribute('aria-pressed', activo ? 'true' : 'false');
     }
 
+    function pintarModoSeleccion(modo) {
+        const esAzar = modo !== 'manual';
+        dom.btnModoAzar.classList.toggle('activo', esAzar);
+        dom.btnModoAzar.setAttribute('aria-pressed', esAzar ? 'true' : 'false');
+        dom.btnModoManual.classList.toggle('activo', !esAzar);
+        dom.btnModoManual.setAttribute('aria-pressed', esAzar ? 'false' : 'true');
+    }
+
+    function actualizarEstadoSeleccionManual() {
+        if (!packSeleccionado.seleccionable) {
+            dom.btnIrRuleta.disabled = false;
+            return;
+        }
+
+        const cantidad = obtenerIdsSeleccionados(packSeleccionado).length;
+        const esManual = obtenerModoSeleccion(packSeleccionado) === 'manual';
+        const insuficiente = esManual && cantidad < packSeleccionado.min;
+        dom.contadorSeleccion.textContent = cantidad + ' seleccionados';
+        dom.avisoSeleccion.style.display = insuficiente ? 'block' : 'none';
+        dom.btnIrRuleta.disabled = insuficiente;
+    }
+
+    function alternarItemSeleccionado(pack, idItem, marcado, elemento) {
+        let ids = obtenerIdsSeleccionados(pack);
+        if (marcado && ids.indexOf(idItem) === -1) {
+            ids.push(idItem);
+        } else if (!marcado) {
+            ids = ids.filter((id) => id !== idItem);
+        }
+        guardarIdsSeleccionados(pack, ids);
+        elemento.classList.toggle('marcado', marcado);
+        actualizarEstadoSeleccionManual();
+    }
+
+    function renderizarGrillaSeleccion() {
+        dom.gridItemsPack.textContent = '';
+        if (!packSeleccionado.seleccionable) return;
+
+        const seleccionados = new Set(obtenerIdsSeleccionados(packSeleccionado));
+        obtenerCatalogoPack(packSeleccionado).forEach((item) => {
+            const marcado = seleccionados.has(item.id);
+            const elemento = document.createElement('label');
+            elemento.className = 'item-seleccion' + (marcado ? ' marcado' : '');
+
+            const entrada = document.createElement('input');
+            entrada.type = 'checkbox';
+            entrada.checked = marcado;
+            entrada.setAttribute('aria-label', 'Seleccionar ' + item.etiqueta);
+            entrada.addEventListener('change', () => alternarItemSeleccionado(packSeleccionado, item.id, entrada.checked, elemento));
+
+            const nombre = document.createElement('span');
+            nombre.className = 'nombre-item';
+            nombre.textContent = item.etiqueta;
+
+            elemento.appendChild(entrada);
+            elemento.appendChild(crearMiniaturaConFallback(item, 'miniatura-item'));
+            elemento.appendChild(nombre);
+            dom.gridItemsPack.appendChild(elemento);
+        });
+    }
+
+    function marcarTodosLosItems(marcar) {
+        if (!packSeleccionado.seleccionable) return;
+        const catalogo = obtenerCatalogoPack(packSeleccionado);
+        guardarIdsSeleccionados(packSeleccionado, marcar ? catalogo.map((item) => item.id) : []);
+        dom.gridItemsPack.querySelectorAll('.item-seleccion').forEach((elemento) => {
+            elemento.classList.toggle('marcado', marcar);
+            const entrada = elemento.querySelector('input[type="checkbox"]');
+            if (entrada) entrada.checked = marcar;
+        });
+        actualizarEstadoSeleccionManual();
+    }
+
+    function establecerModoSeleccion(modo) {
+        if (!packSeleccionado.seleccionable) return;
+        if (!config.modosSeleccion || typeof config.modosSeleccion !== 'object') config.modosSeleccion = {};
+        config.modosSeleccion[packSeleccionado.id] = modo === 'manual' ? 'manual' : 'azar';
+        guardarConfig();
+        renderizarControlesSetup();
+    }
+
     function renderizarControlesSetup() {
         renderizarPacks();
 
         const ajustable = !!packSeleccionado.cantidadAjustable;
-        dom.filaCantidad.style.display = ajustable ? 'flex' : 'none';
-        if (ajustable) {
+        const seleccionable = !!packSeleccionado.seleccionable;
+        const modoSeleccion = obtenerModoSeleccion(packSeleccionado);
+        const esManual = seleccionable && modoSeleccion === 'manual';
+
+        dom.filaModoSeleccion.style.display = seleccionable ? 'flex' : 'none';
+        dom.panelSeleccionManual.style.display = esManual ? 'block' : 'none';
+        dom.filaCantidad.style.display = ajustable && !esManual ? 'flex' : 'none';
+
+        if (seleccionable) pintarModoSeleccion(modoSeleccion);
+        if (esManual) renderizarGrillaSeleccion();
+
+        if (ajustable && !esManual) {
             const cantidad = obtenerCantidadPack(packSeleccionado);
             dom.textoRangoCantidad.textContent = 'Entre ' + packSeleccionado.min + ' y ' + packSeleccionado.max;
             dom.inputCantidadRango.min = packSeleccionado.min;
@@ -321,6 +518,7 @@
         pintarToggle(dom.toggleAuto, config.auto);
         dom.inputSegundosAuto.value = config.segundosAuto;
         dom.inputSegundosExhibicion.value = config.segundosExhibicion;
+        actualizarEstadoSeleccionManual();
     }
 
     function seleccionarPack(idPack) {
@@ -446,14 +644,23 @@
             orden.className = 'orden';
             orden.textContent = '#' + item.orden;
 
-            const mini = document.createElement('div');
-            mini.className = 'mini';
-            mini.style.backgroundColor = item.color;
-            mini.textContent = item.etiqueta;
+            let mini;
+            if (item.imagen) {
+                mini = crearMiniaturaConFallback(item, 'mini');
+            } else {
+                mini = document.createElement('div');
+                mini.className = 'mini';
+                mini.style.backgroundColor = item.color;
+                mini.textContent = item.etiqueta;
+            }
+
+            let textoEtiqueta = item.etiqueta;
+            if (packSeleccionado.tipo === 'numeros') textoEtiqueta = 'Número ' + item.etiqueta;
+            if (packSeleccionado.tipo === 'letras') textoEtiqueta = 'Letra ' + item.etiqueta;
 
             const etiqueta = document.createElement('span');
             etiqueta.className = 'etiqueta-historial';
-            etiqueta.textContent = packSeleccionado.tipo === 'numeros' ? 'Número ' + item.etiqueta : 'Letra ' + item.etiqueta;
+            etiqueta.textContent = textoEtiqueta;
 
             fila.appendChild(orden);
             fila.appendChild(mini);
@@ -524,6 +731,18 @@
         });
     }
 
+    function pintarTextoRevelacion(item) {
+        dom.mediaGrande.textContent = '';
+        dom.mediaGrande.classList.remove('con-imagen');
+        dom.mediaGrande.style.background = item.color;
+
+        const texto = document.createElement('span');
+        texto.className = 'etiqueta-gigante';
+        texto.id = 'textoRevelacion';
+        texto.textContent = item.etiqueta;
+        dom.mediaGrande.appendChild(texto);
+    }
+
     function mostrarRevelacion() {
         itemGanador = itemsRuleta[indiceGanador];
         if (!itemGanador) {
@@ -534,10 +753,28 @@
 
         estado = 'revelando';
         const orden = historial.length + 1;
+        const tieneImagen = itemGanador.tipoMedia === 'imagen' && !!itemGanador.imagen;
         dom.numeroSalida.textContent = 'Salida #' + orden;
-        dom.tituloRevelacion.textContent = packSeleccionado.icono + ' ' + packSeleccionado.nombre;
-        dom.textoRevelacion.textContent = itemGanador.etiqueta;
-        dom.mediaGrande.style.background = itemGanador.color;
+        dom.tituloRevelacion.textContent = tieneImagen ? itemGanador.etiqueta : packSeleccionado.icono + ' ' + packSeleccionado.nombre;
+
+        if (tieneImagen) {
+            const itemMostrado = itemGanador;
+            dom.mediaGrande.textContent = '';
+            dom.mediaGrande.classList.add('con-imagen');
+            dom.mediaGrande.style.background = '';
+
+            const imagen = document.createElement('img');
+            imagen.className = 'imagen-revelada';
+            imagen.src = itemMostrado.imagen;
+            imagen.alt = itemMostrado.etiqueta;
+            imagen.addEventListener('error', () => {
+                if (estado === 'revelando' && itemGanador === itemMostrado) pintarTextoRevelacion(itemMostrado);
+            });
+            dom.mediaGrande.appendChild(imagen);
+        } else {
+            pintarTextoRevelacion(itemGanador);
+        }
+
         mostrarModal(dom.modalRevelacion);
         iniciarTemporizadorExhibicion();
         actualizarEstadoUI();
@@ -554,6 +791,8 @@
             id: itemGanador.id,
             etiqueta: itemGanador.etiqueta,
             color: itemGanador.color,
+            imagen: itemGanador.imagen,
+            tipoMedia: itemGanador.tipoMedia,
             orden: orden
         });
 
@@ -617,14 +856,19 @@
     }
 
     function armarPartida() {
+        packSeleccionado = packs.find((pack) => pack.id === config.packId) || packs[0];
+        if (packSeleccionado.seleccionable && obtenerModoSeleccion(packSeleccionado) === 'manual' && obtenerIdsSeleccionados(packSeleccionado).length < packSeleccionado.min) {
+            renderizarControlesSetup();
+            return;
+        }
+
         idPartida++;
         cancelarCuentaAuto(false);
         limpiarTemporizadorExhibicion();
         cerrarModal(dom.modalRevelacion);
         cerrarModal(dom.modalFin);
 
-        packSeleccionado = packs.find((pack) => pack.id === config.packId) || packs[0];
-        itemsRuleta = packSeleccionado.generar(obtenerCantidadPack(packSeleccionado));
+        itemsRuleta = construirItemsPartida(packSeleccionado);
         totalInicial = itemsRuleta.length;
         historial = [];
         estado = 'espera';
@@ -655,7 +899,7 @@
         cerrarModal(dom.modalRevelacion);
         cerrarModal(dom.modalFin);
 
-        itemsRuleta = packSeleccionado.generar(obtenerCantidadPack(packSeleccionado));
+        itemsRuleta = construirItemsPartida(packSeleccionado);
         totalInicial = itemsRuleta.length;
         historial = [];
         estado = 'espera';
@@ -720,6 +964,10 @@
         dom.inputCantidadNumero.addEventListener('input', (evento) => sincronizarCantidad(evento.target.value));
         dom.inputSegundosAuto.addEventListener('change', (evento) => actualizarSegundosAuto(evento.target.value));
         dom.inputSegundosExhibicion.addEventListener('change', (evento) => actualizarSegundosExhibicion(evento.target.value));
+        dom.btnModoAzar.addEventListener('click', () => establecerModoSeleccion('azar'));
+        dom.btnModoManual.addEventListener('click', () => establecerModoSeleccion('manual'));
+        dom.btnSeleccionarTodos.addEventListener('click', () => marcarTodosLosItems(true));
+        dom.btnSeleccionarNinguno.addEventListener('click', () => marcarTodosLosItems(false));
 
         dom.toggleEliminacion.addEventListener('click', () => {
             config.eliminacion = !config.eliminacion;
@@ -736,7 +984,8 @@
         });
 
         dom.btnIrRuleta.addEventListener('click', () => {
-            sincronizarCantidad(dom.inputCantidadNumero.value);
+            const esManual = packSeleccionado.seleccionable && obtenerModoSeleccion(packSeleccionado) === 'manual';
+            if (!esManual) sincronizarCantidad(dom.inputCantidadNumero.value);
             actualizarSegundosAuto(dom.inputSegundosAuto.value);
             actualizarSegundosExhibicion(dom.inputSegundosExhibicion.value);
             guardarConfig();
