@@ -135,6 +135,36 @@
                 </div>
             </aside>
         </section>
+
+        <section id="pantallaEditor" class="pantalla-centrada" style="display:none;">
+            <div class="setup-caja editor-caja">
+                <div class="editor-cabecera">
+                    <button type="button" class="btn-cancelar btn-volver-editor" id="btnVolverEditor">⬅ Guardar y volver</button>
+                    <h2>Editor de pack</h2>
+                </div>
+
+                <div class="editor-identidad">
+                    <label for="inputNombrePack">Nombre del pack
+                        <input type="text" id="inputNombrePack" maxlength="60" autocomplete="off">
+                    </label>
+                    <label for="inputIconoPack">Ícono
+                        <input type="text" id="inputIconoPack" maxlength="4" autocomplete="off" aria-label="Emoji del pack">
+                    </label>
+                </div>
+
+                <div class="zona-arrastre" id="zonaArrastre" role="button" tabindex="0" aria-label="Agregar archivos al pack">
+                    <div class="icono-arrastre">📁</div>
+                    <b>Arrastrá archivos acá</b>
+                    <span>o elegí imágenes, videos y audios (máx. 200 MB por archivo)</span>
+                    <button type="button" class="btn-guardar" id="btnElegirArchivos">Elegir archivos</button>
+                </div>
+                <input type="file" id="inputArchivosEditor" multiple accept="image/*,video/*,audio/*" hidden>
+                <input type="file" id="inputPortadaAudio" accept="image/*" hidden>
+
+                <p class="estado-vacio-editor" id="textoEditorVacio">Este pack no tiene ítems: agregá archivos para armarlo.</p>
+                <div class="lista-items-editor" id="listaItemsEditor"></div>
+            </div>
+        </section>
     </div>
 
     <div class="modal-overlay" id="modalRevelacion">
@@ -176,6 +206,7 @@
     <div id="toastContainer" class="toast-container"></div>
 
     <script src="packs-base.js"></script>
+    <script src="packs.js"></script>
     <script src="ruleta.js"></script>
     <script src="script.js"></script>
 </body>

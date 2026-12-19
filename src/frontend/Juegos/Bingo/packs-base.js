@@ -152,14 +152,16 @@
         ];
     }
 
-    // Tarjetas informativas de packs que todavía no están implementados.
-    function obtenerPacksProximamente() {
+    // Plantillas vacías para crear packs propios con archivos del usuario.
+    function obtenerPlantillasPacks() {
         return [
-            { id: 'memes', nombre: 'Memes', icono: '😂', descripcion: 'Próximamente' },
-            { id: 'canciones', nombre: 'Canciones', icono: '🎵', descripcion: 'Próximamente' }
+            { id: 'memes', nombre: 'Memes', icono: '😂', descripcion: 'Fotos, videos y audios' },
+            { id: 'canciones', nombre: 'Canciones', icono: '🎵', descripcion: 'Audios con portada opcional' },
+            { id: 'escenas', nombre: 'Escenas', icono: '🎬', descripcion: 'Videos y momentos' },
+            { id: 'nuevo', nombre: 'Crear pack', icono: '＋', descripcion: 'Cualquier mezcla de medios' }
         ];
     }
 
     window.obtenerPacksBase = obtenerPacksBase;
-    window.obtenerPacksProximamente = obtenerPacksProximamente;
+    window.obtenerPlantillasPacks = obtenerPlantillasPacks;
 })();

@@ -1,32 +1,24 @@
-// Flujo completo del Bingo: setup, sorteo, revelación, eliminación, auto-giro y pausa.
+// Flujo completo del Bingo: setup, packs propios, sorteo, revelación, eliminación, auto-giro y pausa.
 (function () {
     'use strict';
 
     const CLAVE_CONFIG = 'arcade_bingo_config';
-    const packs = obtenerPacksBase();
+    const LIMITE_ARCHIVO_BYTES = 200 * 1024 * 1024;
+    const PALETA_COLORES = ['#3498db', '#e74c3c', '#f1c40f', '#9b59b6', '#2ecc71', '#e67e22', '#1abc9c', '#e84393'];
+    const packsBase = obtenerPacksBase();
+    const plantillasPacks = obtenerPlantillasPacks();
+    let packsPropios = [];
 
     if (localStorage.getItem('arcade_modo_oscuro') === 'true') {
         document.body.classList.add('dark-mode');
     }
 
     function configuracionPorDefecto() {
-        const cantidades = {};
-        const modosSeleccion = {};
-        const seleccion = {};
-
-        packs.forEach((pack) => {
-            if (pack.cantidadAjustable) cantidades[pack.id] = pack.cantidadDefault;
-            if (pack.seleccionable) {
-                modosSeleccion[pack.id] = 'azar';
-                seleccion[pack.id] = [];
-            }
-        });
-
         return {
             packId: 'numeros',
-            cantidades: cantidades,
-            modosSeleccion: modosSeleccion,
-            seleccion: seleccion,
+            cantidades: { numeros: 90, emojis: 50, animales: 50 },
+            modosSeleccion: { emojis: 'azar', animales: 'azar' },
+            seleccion: { emojis: [], animales: [] },
             eliminacion: true,
             auto: false,
             segundosAuto: 10,
@@ -44,39 +36,31 @@
         const limpia = configuracionPorDefecto();
         if (!datos || typeof datos !== 'object') return limpia;
 
-        if (packs.some((pack) => pack.id === datos.packId)) {
-            limpia.packId = datos.packId;
-        }
+        // Los packs propios todavía no están cargados al leer localStorage; se validan después.
+        if (typeof datos.packId === 'string' && datos.packId) limpia.packId = datos.packId;
 
         if (datos.cantidades && typeof datos.cantidades === 'object') {
-            packs.forEach((pack) => {
-                if (!pack.cantidadAjustable) return;
-                const guardada = datos.cantidades[pack.id];
-                limpia.cantidades[pack.id] = limitarEntero(
-                    guardada,
-                    pack.min,
-                    pack.max,
-                    pack.cantidadDefault
-                );
+            Object.keys(datos.cantidades).forEach((idPack) => {
+                limpia.cantidades[idPack] = limitarEntero(datos.cantidades[idPack], 1, 999, 50);
             });
         }
 
-        packs.forEach((pack) => {
-            if (!pack.seleccionable) return;
-
-            if (datos.modosSeleccion && typeof datos.modosSeleccion === 'object') {
-                limpia.modosSeleccion[pack.id] = datos.modosSeleccion[pack.id] === 'manual' ? 'manual' : 'azar';
-            }
-
-            if (!datos.seleccion || typeof datos.seleccion !== 'object' || !Array.isArray(datos.seleccion[pack.id])) return;
-            const idsValidos = new Set(pack.generar(pack.max).map((item) => item.id));
-            const idsUnicos = [];
-            datos.seleccion[pack.id].forEach((id) => {
-                if (typeof id !== 'string' || !idsValidos.has(id) || idsUnicos.indexOf(id) !== -1) return;
-                idsUnicos.push(id);
+        if (datos.modosSeleccion && typeof datos.modosSeleccion === 'object') {
+            Object.keys(datos.modosSeleccion).forEach((idPack) => {
+                limpia.modosSeleccion[idPack] = datos.modosSeleccion[idPack] === 'manual' ? 'manual' : 'azar';
             });
-            limpia.seleccion[pack.id] = idsUnicos;
-        });
+        }
+
+        if (datos.seleccion && typeof datos.seleccion === 'object') {
+            Object.keys(datos.seleccion).forEach((idPack) => {
+                if (!Array.isArray(datos.seleccion[idPack])) return;
+                const idsUnicos = [];
+                datos.seleccion[idPack].forEach((id) => {
+                    if (typeof id === 'string' && idsUnicos.indexOf(id) === -1) idsUnicos.push(id);
+                });
+                limpia.seleccion[idPack] = idsUnicos;
+            });
+        }
 
         if (typeof datos.eliminacion === 'boolean') limpia.eliminacion = datos.eliminacion;
         if (typeof datos.auto === 'boolean') limpia.auto = datos.auto;
@@ -101,7 +85,7 @@
     }
 
     let config = leerConfig();
-    let packSeleccionado = packs.find((pack) => pack.id === config.packId) || packs[0];
+    let packSeleccionado = packsBase[0];
     let ruleta = null;
     let itemsRuleta = [];
     let totalInicial = 0;
@@ -111,8 +95,12 @@
     let indiceGanador = -1;
     let itemGanador = null;
     let idPartida = 0;
+    let armandoPartida = false;
     let accionConfirmacionPendiente = null;
     let audioCtx = null;
+    let packEditando = null;
+    let itemEsperandoPortada = null;
+    let avisoIDBMostrado = false;
 
     // Temporizador del auto-giro, con pausa por tiempo restante.
     let autoTimeout = null;
@@ -129,6 +117,7 @@
         badgePartida: document.getElementById('badgePartida'),
         pantallaSetup: document.getElementById('pantallaSetup'),
         pantallaJuego: document.getElementById('pantallaJuego'),
+        pantallaEditor: document.getElementById('pantallaEditor'),
         gridPacks: document.getElementById('gridPacks'),
         filaCantidad: document.getElementById('filaCantidad'),
         textoRangoCantidad: document.getElementById('textoRangoCantidad'),
@@ -168,7 +157,6 @@
         numeroSalida: document.getElementById('numeroSalida'),
         tituloRevelacion: document.getElementById('tituloRevelacion'),
         mediaGrande: document.getElementById('mediaGrande'),
-        textoRevelacion: document.getElementById('textoRevelacion'),
         notaRevelacion: document.getElementById('notaRevelacion'),
         btnListoRevelacion: document.getElementById('btnListoRevelacion'),
         modalConfirmacion: document.getElementById('modalConfirmacion'),
@@ -178,7 +166,16 @@
         btnConfirmarAccion: document.getElementById('btnConfirmarAccion'),
         modalFin: document.getElementById('modalFin'),
         btnReiniciarFin: document.getElementById('btnReiniciarFin'),
-        toastContainer: document.getElementById('toastContainer')
+        toastContainer: document.getElementById('toastContainer'),
+        btnVolverEditor: document.getElementById('btnVolverEditor'),
+        inputNombrePack: document.getElementById('inputNombrePack'),
+        inputIconoPack: document.getElementById('inputIconoPack'),
+        zonaArrastre: document.getElementById('zonaArrastre'),
+        btnElegirArchivos: document.getElementById('btnElegirArchivos'),
+        inputArchivosEditor: document.getElementById('inputArchivosEditor'),
+        inputPortadaAudio: document.getElementById('inputPortadaAudio'),
+        textoEditorVacio: document.getElementById('textoEditorVacio'),
+        listaItemsEditor: document.getElementById('listaItemsEditor')
     };
 
     function mostrarModal(elemento) {
@@ -214,6 +211,23 @@
         cerrarModal(dom.modalConfirmacion);
     }
 
+    function manejarErrorIndexedDB(error, mensajeBase) {
+        console.warn(mensajeBase || 'Error de IndexedDB.', error);
+        let mensaje = mensajeBase || 'No se pudo acceder a los packs propios.';
+        if (error && (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED')) {
+            mensaje = 'No hay espacio suficiente en el navegador para guardar ese archivo.';
+        } else if (!packsDB.estaDisponible()) {
+            mensaje = 'Este navegador no permite IndexedDB; los packs base siguen funcionando.';
+        }
+        mostrarToast(mensaje, 4200);
+    }
+
+    function avisarIDBNoDisponible() {
+        if (avisoIDBMostrado) return;
+        avisoIDBMostrado = true;
+        mostrarToast('Los packs propios no están disponibles en este navegador; los packs base siguen funcionando.', 4500);
+    }
+
     // Sorteo con rechazo para evitar el sesgo de módulo en enteros de 32 bits.
     function enteroAleatorioSinSesgo(maximo) {
         if (maximo <= 1) return 0;
@@ -240,6 +254,10 @@
             mezcla[j] = temporal;
         }
         return mezcla;
+    }
+
+    function generarId(prefijo) {
+        return prefijo + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 9);
     }
 
     function obtenerVolumen() {
@@ -285,6 +303,142 @@
         }
     }
 
+    // ObjectURL agrupados por pantalla para revocarlos sin romper imágenes todavía visibles.
+    const urlsPorGrupo = Object.create(null);
+
+    function obtenerUrlMedio(idMedio, grupo) {
+        if (!idMedio) return Promise.resolve(null);
+        if (!urlsPorGrupo[grupo]) urlsPorGrupo[grupo] = Object.create(null);
+        const cache = urlsPorGrupo[grupo];
+        if (cache[idMedio] && cache[idMedio].url) return Promise.resolve(cache[idMedio].url);
+        if (cache[idMedio] && cache[idMedio].promesa) return cache[idMedio].promesa;
+
+        const entrada = {
+            url: null,
+            promesa: null
+        };
+        entrada.promesa = packsDB.obtenerMedio(idMedio).then((blob) => {
+            if (!blob) return null;
+            entrada.url = URL.createObjectURL(blob);
+            return entrada.url;
+        });
+        cache[idMedio] = entrada;
+        return entrada.promesa;
+    }
+
+    function liberarUrlsGrupo(grupo) {
+        const cache = urlsPorGrupo[grupo];
+        if (!cache) return;
+        Object.keys(cache).forEach((id) => {
+            if (cache[id] && cache[id].url) URL.revokeObjectURL(cache[id].url);
+        });
+        delete urlsPorGrupo[grupo];
+    }
+
+    function convertirItemPropio(item, indice) {
+        const titulo = item && item.titulo ? String(item.titulo) : 'Sin título';
+        return {
+            id: item.id,
+            etiqueta: titulo,
+            titulo: titulo,
+            color: PALETA_COLORES[indice % PALETA_COLORES.length],
+            tipoMedia: item.tipoMedia || 'imagen',
+            mediaId: item.media || null,
+            miniaturaId: item.miniatura || null,
+            inicio: typeof item.inicio === 'number' ? item.inicio : 0,
+            fin: typeof item.fin === 'number' ? item.fin : null,
+            esPropio: true
+        };
+    }
+
+    function convertirItemsPropio(pack) {
+        if (!pack || !Array.isArray(pack.items)) return [];
+        return pack.items.map((item, indice) => convertirItemPropio(item, indice));
+    }
+
+    function actualizarLimitesPackPropio(pack) {
+        const total = pack && Array.isArray(pack.items) ? pack.items.length : 0;
+        pack.descripcion = total + (total === 1 ? ' ítem propio' : ' ítems propios');
+        pack.min = 2;
+        pack.max = Math.max(2, total);
+        pack.cantidadDefault = Math.max(2, total);
+    }
+
+    function adaptarPackPropio(datos) {
+        const adaptado = Object.assign({}, datos, {
+            tipo: 'medios',
+            cantidadAjustable: true,
+            seleccionable: true,
+            esPropio: true
+        });
+        actualizarLimitesPackPropio(adaptado);
+        adaptado.generar = function (cantidad) {
+            const items = convertirItemsPropio(adaptado);
+            const limite = limitarEntero(cantidad, 1, Math.max(1, items.length), items.length);
+            return items.slice(0, limite);
+        };
+        return adaptado;
+    }
+
+    function serializarPack(pack) {
+        return {
+            id: pack.id,
+            nombre: pack.nombre,
+            icono: pack.icono,
+            tipo: 'medios',
+            plantilla: pack.plantilla || null,
+            items: (pack.items || []).map((item) => ({
+                id: item.id,
+                titulo: item.titulo,
+                miniatura: item.miniatura,
+                media: item.media,
+                tipoMedia: item.tipoMedia,
+                inicio: typeof item.inicio === 'number' ? item.inicio : 0,
+                fin: typeof item.fin === 'number' ? item.fin : null
+            })),
+            creado: pack.creado,
+            actualizado: pack.actualizado
+        };
+    }
+
+    function todosLosPacks() {
+        return packsBase.concat(packsPropios);
+    }
+
+    function buscarPack(idPack) {
+        return todosLosPacks().find((pack) => pack.id === idPack) || null;
+    }
+
+    function asegurarConfigPack(pack) {
+        if (pack.cantidadAjustable) {
+            const actual = config.cantidades[pack.id];
+            config.cantidades[pack.id] = limitarEntero(actual, pack.min, pack.max, pack.cantidadDefault);
+        }
+        if (pack.seleccionable) {
+            if (!config.modosSeleccion || typeof config.modosSeleccion !== 'object') config.modosSeleccion = {};
+            if (!config.seleccion || typeof config.seleccion !== 'object') config.seleccion = {};
+            if (config.modosSeleccion[pack.id] !== 'manual') config.modosSeleccion[pack.id] = 'azar';
+            if (!Array.isArray(config.seleccion[pack.id])) config.seleccion[pack.id] = [];
+        }
+    }
+
+    function validarConfigConPacks() {
+        packsPropios.forEach(actualizarLimitesPackPropio);
+        todosLosPacks().forEach(asegurarConfigPack);
+        const pack = buscarPack(config.packId);
+        if (!pack) {
+            config.packId = 'numeros';
+            guardarConfig();
+        }
+
+        // Limpia ids guardados que ya no pertenecen a su pack.
+        todosLosPacks().forEach((packActual) => {
+            if (!packActual.seleccionable || !Array.isArray(config.seleccion[packActual.id])) return;
+            const validos = new Set(obtenerCatalogoPack(packActual).map((item) => item.id));
+            config.seleccion[packActual.id] = config.seleccion[packActual.id].filter((id, indice, ids) => validos.has(id) && ids.indexOf(id) === indice);
+        });
+    }
+
     function obtenerCantidadPack(pack) {
         if (!pack.cantidadAjustable) return pack.cantidadDefault;
         const guardada = config.cantidades[pack.id];
@@ -292,6 +446,7 @@
     }
 
     function obtenerCatalogoPack(pack) {
+        if (pack.esPropio) return convertirItemsPropio(pack);
         return pack.seleccionable ? pack.generar(pack.max) : [];
     }
 
@@ -312,16 +467,32 @@
         guardarConfig();
     }
 
+    function hidratarItemsPropios(items, grupo) {
+        return Promise.all(items.map((item) => {
+            const copia = Object.assign({}, item);
+            if (!copia.miniaturaId) return Promise.resolve(copia);
+            return obtenerUrlMedio(copia.miniaturaId, grupo).then((url) => {
+                if (url) copia.imagen = url;
+                return copia;
+            }).catch(() => copia);
+        }));
+    }
+
     function construirItemsPartida(pack) {
-        if (!pack.seleccionable) return pack.generar(obtenerCantidadPack(pack));
+        const prepararCatalogo = pack.esPropio
+            ? hidratarItemsPropios(obtenerCatalogoPack(pack), 'juego')
+            : Promise.resolve(obtenerCatalogoPack(pack));
 
-        const catalogo = obtenerCatalogoPack(pack);
-        if (obtenerModoSeleccion(pack) === 'manual') {
-            const idsMarcados = new Set(obtenerIdsSeleccionados(pack));
-            return catalogo.filter((item) => idsMarcados.has(item.id));
-        }
+        return prepararCatalogo.then((catalogo) => {
+            if (!pack.seleccionable) return pack.generar(obtenerCantidadPack(pack));
 
-        return mezclarSinSesgo(catalogo).slice(0, obtenerCantidadPack(pack));
+            if (obtenerModoSeleccion(pack) === 'manual') {
+                const idsMarcados = new Set(obtenerIdsSeleccionados(pack));
+                return catalogo.filter((item) => idsMarcados.has(item.id));
+            }
+
+            return mezclarSinSesgo(catalogo).slice(0, obtenerCantidadPack(pack));
+        });
     }
 
     function crearMiniaturaConFallback(item, clase) {
@@ -346,6 +517,18 @@
         return contenedor;
     }
 
+    function crearBotonAccion(texto, etiquetaAria, accion) {
+        const boton = document.createElement('button');
+        boton.type = 'button';
+        boton.textContent = texto;
+        boton.setAttribute('aria-label', etiquetaAria);
+        boton.addEventListener('click', (evento) => {
+            evento.stopPropagation();
+            accion();
+        });
+        return boton;
+    }
+
     function crearTarjetaPack(pack) {
         const tarjeta = document.createElement('div');
         tarjeta.className = 'tarjeta-pack' + (pack.id === packSeleccionado.id ? ' activa' : '');
@@ -358,11 +541,23 @@
         const titulo = document.createElement('h4');
         titulo.textContent = pack.nombre;
         const descripcion = document.createElement('p');
-        descripcion.textContent = pack.descripcion || '';
+        descripcion.textContent = pack.esPropio ? String((pack.items || []).length) + ' ítems' : (pack.descripcion || '');
+        if (pack.esPropio) descripcion.className = 'conteo-propio';
 
         tarjeta.appendChild(icono);
         tarjeta.appendChild(titulo);
         tarjeta.appendChild(descripcion);
+
+        const acciones = document.createElement('div');
+        acciones.className = 'acciones-pack-mini';
+        if (pack.esPropio) {
+            acciones.appendChild(crearBotonAccion('Editar', 'Editar pack ' + pack.nombre, () => abrirEditorPack(pack)));
+            acciones.appendChild(crearBotonAccion('Duplicar', 'Duplicar pack ' + pack.nombre, () => duplicarPackPropio(pack)));
+            acciones.appendChild(crearBotonAccion('Borrar', 'Borrar pack ' + pack.nombre, () => pedirBorrarPack(pack)));
+        } else {
+            acciones.appendChild(crearBotonAccion('Duplicar', 'Duplicar pack ' + pack.nombre, () => duplicarPackBase(pack)));
+        }
+        tarjeta.appendChild(acciones);
 
         function seleccionar() {
             seleccionarPack(pack.id);
@@ -377,29 +572,42 @@
         return tarjeta;
     }
 
-    function crearTarjetaProximamente(pack) {
+    function crearTarjetaPlantilla(plantilla) {
         const tarjeta = document.createElement('div');
-        tarjeta.className = 'tarjeta-pack deshabilitada';
-        tarjeta.setAttribute('aria-disabled', 'true');
+        tarjeta.className = 'tarjeta-pack tarjeta-plantilla';
+        tarjeta.setAttribute('role', 'button');
+        tarjeta.tabIndex = 0;
 
         const icono = document.createElement('div');
         icono.className = 'ico';
-        icono.textContent = pack.icono;
+        icono.textContent = plantilla.icono;
         const titulo = document.createElement('h4');
-        titulo.textContent = pack.nombre;
+        titulo.textContent = plantilla.nombre;
         const descripcion = document.createElement('p');
-        descripcion.textContent = pack.descripcion;
+        descripcion.textContent = plantilla.descripcion;
 
         tarjeta.appendChild(icono);
         tarjeta.appendChild(titulo);
         tarjeta.appendChild(descripcion);
+
+        function crear() {
+            crearPackDesdePlantilla(plantilla);
+        }
+        tarjeta.addEventListener('click', crear);
+        tarjeta.addEventListener('keydown', (evento) => {
+            if (evento.key === 'Enter' || evento.key === ' ') {
+                evento.preventDefault();
+                crear();
+            }
+        });
         return tarjeta;
     }
 
     function renderizarPacks() {
         dom.gridPacks.textContent = '';
-        packs.forEach((pack) => dom.gridPacks.appendChild(crearTarjetaPack(pack)));
-        obtenerPacksProximamente().forEach((pack) => dom.gridPacks.appendChild(crearTarjetaProximamente(pack)));
+        packsBase.forEach((pack) => dom.gridPacks.appendChild(crearTarjetaPack(pack)));
+        plantillasPacks.forEach((plantilla) => dom.gridPacks.appendChild(crearTarjetaPlantilla(plantilla)));
+        packsPropios.forEach((pack) => dom.gridPacks.appendChild(crearTarjetaPack(pack)));
     }
 
     function pintarToggle(elemento, activo) {
@@ -415,6 +623,11 @@
         dom.btnModoManual.setAttribute('aria-pressed', esAzar ? 'false' : 'true');
     }
 
+    function packTieneSuficientesItems(pack) {
+        if (pack.esPropio) return (pack.items || []).length >= 2;
+        return true;
+    }
+
     function actualizarEstadoSeleccionManual() {
         if (!packSeleccionado.seleccionable) {
             dom.btnIrRuleta.disabled = false;
@@ -423,10 +636,14 @@
 
         const cantidad = obtenerIdsSeleccionados(packSeleccionado).length;
         const esManual = obtenerModoSeleccion(packSeleccionado) === 'manual';
-        const insuficiente = esManual && cantidad < packSeleccionado.min;
+        const insuficienteManual = esManual && cantidad < packSeleccionado.min;
+        const insuficientePack = !packTieneSuficientesItems(packSeleccionado);
         dom.contadorSeleccion.textContent = cantidad + ' seleccionados';
-        dom.avisoSeleccion.style.display = insuficiente ? 'block' : 'none';
-        dom.btnIrRuleta.disabled = insuficiente;
+        dom.avisoSeleccion.textContent = insuficientePack
+            ? 'Agregá al menos 2 ítems al pack para poder empezar.'
+            : 'Elegí al menos ' + packSeleccionado.min + ' ítems para poder empezar.';
+        dom.avisoSeleccion.style.display = (insuficienteManual || (insuficientePack && esManual)) ? 'block' : 'none';
+        dom.btnIrRuleta.disabled = insuficienteManual || insuficientePack;
     }
 
     function alternarItemSeleccionado(pack, idItem, marcado, elemento) {
@@ -441,12 +658,11 @@
         actualizarEstadoSeleccionManual();
     }
 
-    function renderizarGrillaSeleccion() {
-        dom.gridItemsPack.textContent = '';
-        if (!packSeleccionado.seleccionable) return;
+    let tokenGrillaSeleccion = 0;
 
+    function pintarGrillaSeleccion(items) {
         const seleccionados = new Set(obtenerIdsSeleccionados(packSeleccionado));
-        obtenerCatalogoPack(packSeleccionado).forEach((item) => {
+        items.forEach((item) => {
             const marcado = seleccionados.has(item.id);
             const elemento = document.createElement('label');
             elemento.className = 'item-seleccion' + (marcado ? ' marcado' : '');
@@ -465,6 +681,25 @@
             elemento.appendChild(crearMiniaturaConFallback(item, 'miniatura-item'));
             elemento.appendChild(nombre);
             dom.gridItemsPack.appendChild(elemento);
+        });
+    }
+
+    function renderizarGrillaSeleccion() {
+        tokenGrillaSeleccion++;
+        const token = tokenGrillaSeleccion;
+        dom.gridItemsPack.textContent = '';
+        liberarUrlsGrupo('setup');
+        if (!packSeleccionado.seleccionable) return;
+
+        const catalogo = obtenerCatalogoPack(packSeleccionado);
+        if (!packSeleccionado.esPropio) {
+            pintarGrillaSeleccion(catalogo);
+            return;
+        }
+
+        hidratarItemsPropios(catalogo, 'setup').then((items) => {
+            if (token !== tokenGrillaSeleccion) return;
+            pintarGrillaSeleccion(items);
         });
     }
 
@@ -489,21 +724,23 @@
     }
 
     function renderizarControlesSetup() {
+        packsPropios.forEach(actualizarLimitesPackPropio);
         renderizarPacks();
 
         const ajustable = !!packSeleccionado.cantidadAjustable;
         const seleccionable = !!packSeleccionado.seleccionable;
         const modoSeleccion = obtenerModoSeleccion(packSeleccionado);
         const esManual = seleccionable && modoSeleccion === 'manual';
+        const suficientes = packTieneSuficientesItems(packSeleccionado);
 
-        dom.filaModoSeleccion.style.display = seleccionable ? 'flex' : 'none';
-        dom.panelSeleccionManual.style.display = esManual ? 'block' : 'none';
-        dom.filaCantidad.style.display = ajustable && !esManual ? 'flex' : 'none';
+        dom.filaModoSeleccion.style.display = seleccionable && suficientes ? 'flex' : 'none';
+        dom.panelSeleccionManual.style.display = esManual && suficientes ? 'block' : 'none';
+        dom.filaCantidad.style.display = ajustable && !esManual && suficientes ? 'flex' : 'none';
 
         if (seleccionable) pintarModoSeleccion(modoSeleccion);
-        if (esManual) renderizarGrillaSeleccion();
+        if (esManual && suficientes) renderizarGrillaSeleccion();
 
-        if (ajustable && !esManual) {
+        if (ajustable && !esManual && suficientes) {
             const cantidad = obtenerCantidadPack(packSeleccionado);
             dom.textoRangoCantidad.textContent = 'Entre ' + packSeleccionado.min + ' y ' + packSeleccionado.max;
             dom.inputCantidadRango.min = packSeleccionado.min;
@@ -522,7 +759,7 @@
     }
 
     function seleccionarPack(idPack) {
-        const pack = packs.find((candidato) => candidato.id === idPack);
+        const pack = buscarPack(idPack);
         if (!pack) return;
         packSeleccionado = pack;
         config.packId = pack.id;
@@ -538,6 +775,536 @@
         config.cantidades[packSeleccionado.id] = cantidad;
         guardarConfig();
     }
+
+    // ---------- Miniaturas de medios ----------
+
+    function canvasABlob(canvas, tipo, calidad) {
+        return new Promise((resolve, reject) => {
+            canvas.toBlob((blob) => {
+                if (blob) resolve(blob);
+                else reject(new Error('No se pudo generar la imagen.'));
+            }, tipo || 'image/jpeg', calidad || 0.84);
+        });
+    }
+
+    function dibujarCoverEnCanvas(fuente, anchoFuente, altoFuente, tamano) {
+        const canvas = document.createElement('canvas');
+        canvas.width = tamano;
+        canvas.height = tamano;
+        const ctx = canvas.getContext('2d');
+        const escala = Math.max(tamano / anchoFuente, tamano / altoFuente);
+        const ancho = anchoFuente * escala;
+        const alto = altoFuente * escala;
+        ctx.drawImage(fuente, (tamano - ancho) / 2, (tamano - alto) / 2, ancho, alto);
+        return canvas;
+    }
+
+    function cargarImagenBlob(blob) {
+        return new Promise((resolve, reject) => {
+            const url = URL.createObjectURL(blob);
+            const imagen = new Image();
+            imagen.onload = function () {
+                URL.revokeObjectURL(url);
+                resolve(imagen);
+            };
+            imagen.onerror = function () {
+                URL.revokeObjectURL(url);
+                reject(new Error('No se pudo leer la imagen.'));
+            };
+            imagen.src = url;
+        });
+    }
+
+    function reducirImagenBlob(blob, tamano) {
+        tamano = tamano || 160;
+        return cargarImagenBlob(blob).then((imagen) => {
+            const canvas = dibujarCoverEnCanvas(imagen, imagen.naturalWidth, imagen.naturalHeight, tamano);
+            return canvasABlob(canvas, 'image/jpeg', 0.84);
+        });
+    }
+
+    function extraerFrameVideoBlob(blob, tamano) {
+        tamano = tamano || 160;
+        return new Promise((resolve, reject) => {
+            const url = URL.createObjectURL(blob);
+            const video = document.createElement('video');
+            video.muted = true;
+            video.playsInline = true;
+            video.preload = 'auto';
+
+            let terminado = false;
+            function limpiar() {
+                URL.revokeObjectURL(url);
+                video.removeAttribute('src');
+                try { video.load(); } catch (error) { /* noop */ }
+            }
+            function fallar() {
+                if (terminado) return;
+                terminado = true;
+                limpiar();
+                reject(new Error('No se pudo leer el video.'));
+            }
+
+            video.addEventListener('error', fallar);
+            video.addEventListener('loadedmetadata', () => {
+                const duracion = isFinite(video.duration) && video.duration > 0 ? video.duration : 1;
+                video.currentTime = duracion < 1 ? duracion * 0.1 : 1;
+            });
+            video.addEventListener('seeked', () => {
+                if (terminado) return;
+                try {
+                    const ancho = video.videoWidth || 160;
+                    const alto = video.videoHeight || 160;
+                    const canvas = dibujarCoverEnCanvas(video, ancho, alto, tamano);
+                    canvasABlob(canvas, 'image/jpeg', 0.84).then((miniatura) => {
+                        terminado = true;
+                        limpiar();
+                        resolve(miniatura);
+                    }).catch(fallar);
+                } catch (error) {
+                    fallar();
+                }
+            });
+            video.src = url;
+        });
+    }
+
+    function generarMiniaturaAudioBlob(tamano) {
+        tamano = tamano || 160;
+        const canvas = document.createElement('canvas');
+        canvas.width = tamano;
+        canvas.height = tamano;
+        const ctx = canvas.getContext('2d');
+        const gradiente = ctx.createLinearGradient(0, 0, tamano, tamano);
+        gradiente.addColorStop(0, '#9b59b6');
+        gradiente.addColorStop(1, '#3498db');
+        ctx.fillStyle = gradiente;
+        ctx.fillRect(0, 0, tamano, tamano);
+        ctx.fillStyle = 'rgba(255,255,255,0.94)';
+        ctx.font = '900 ' + Math.round(tamano * 0.48) + 'px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('🎵', tamano / 2, tamano / 2 + tamano * 0.03);
+        return canvasABlob(canvas, 'image/jpeg', 0.86);
+    }
+
+    function generarImagenTextoBlob(item, tamano) {
+        tamano = tamano || 480;
+        const canvas = document.createElement('canvas');
+        canvas.width = tamano;
+        canvas.height = tamano;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = item.color || '#3498db';
+        ctx.fillRect(0, 0, tamano, tamano);
+        ctx.fillStyle = 'rgba(255,255,255,0.96)';
+        ctx.font = '900 ' + Math.round(tamano * 0.42) + 'px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.shadowColor = 'rgba(0,0,0,.25)';
+        ctx.shadowBlur = tamano * 0.02;
+        ctx.fillText(String(item.etiqueta), tamano / 2, tamano / 2);
+        return canvasABlob(canvas, 'image/png', 0.92);
+    }
+
+    function generarMiniaturaParaArchivo(blob, tipoMedia) {
+        if (tipoMedia === 'imagen') return reducirImagenBlob(blob, 160);
+        if (tipoMedia === 'video') return extraerFrameVideoBlob(blob, 160);
+        return generarMiniaturaAudioBlob(160);
+    }
+
+    // ---------- Editor y persistencia de packs propios ----------
+
+    function obtenerTipoMediaArchivo(archivo) {
+        if (!archivo || !archivo.type) return null;
+        if (archivo.type.indexOf('image/') === 0) return 'imagen';
+        if (archivo.type.indexOf('video/') === 0) return 'video';
+        if (archivo.type.indexOf('audio/') === 0) return 'audio';
+        return null;
+    }
+
+    function nombreSinExtension(nombre) {
+        const limpio = String(nombre || 'Ítem').split('\\').pop().split('/').pop();
+        const indice = limpio.lastIndexOf('.');
+        return indice > 0 ? limpio.slice(0, indice) : limpio;
+    }
+
+    function guardarPackPropio(pack) {
+        actualizarLimitesPackPropio(pack);
+        pack.actualizado = new Date().toISOString();
+        return packsDB.guardarPack(serializarPack(pack)).catch((error) => {
+            manejarErrorIndexedDB(error, 'No se pudo guardar el pack.');
+            throw error;
+        });
+    }
+
+    function guardarPackEditando() {
+        if (!packEditando) return Promise.resolve();
+        return guardarPackPropio(packEditando).catch(() => null);
+    }
+
+    function crearPackDesdePlantilla(plantilla) {
+        if (!packsDB.estaDisponible()) {
+            avisarIDBNoDisponible();
+            return;
+        }
+
+        const ahora = new Date().toISOString();
+        const datos = {
+            id: generarId('pack'),
+            nombre: plantilla.id === 'nuevo' ? 'Pack propio' : plantilla.nombre,
+            icono: plantilla.icono,
+            tipo: 'medios',
+            plantilla: plantilla.id === 'nuevo' ? null : plantilla.id,
+            items: [],
+            creado: ahora,
+            actualizado: ahora
+        };
+
+        packsDB.guardarPack(datos).then(() => {
+            const adaptado = adaptarPackPropio(datos);
+            packsPropios.push(adaptado);
+            validarConfigConPacks();
+            renderizarControlesSetup();
+            abrirEditorPack(adaptado);
+            mostrarToast('Pack creado. Agregá archivos para armarlo.', 2600);
+        }).catch((error) => manejarErrorIndexedDB(error, 'No se pudo crear el pack.'));
+    }
+
+    function abrirEditorPack(pack) {
+        if (!pack || !pack.esPropio) return;
+        packEditando = pack;
+        dom.inputNombrePack.value = pack.nombre || 'Pack propio';
+        dom.inputIconoPack.value = pack.icono || '😀';
+        dom.pantallaSetup.style.display = 'none';
+        dom.pantallaEditor.style.display = 'flex';
+        renderizarEditor();
+        setTimeout(() => dom.inputNombrePack.focus(), 0);
+    }
+
+    function cerrarEditor() {
+        guardarPackEditando();
+        liberarUrlsGrupo('editor');
+        packEditando = null;
+        itemEsperandoPortada = null;
+        dom.pantallaEditor.style.display = 'none';
+        dom.pantallaSetup.style.display = 'flex';
+        validarConfigConPacks();
+        renderizarControlesSetup();
+    }
+
+    function renderizarEditor() {
+        if (!packEditando) return;
+        liberarUrlsGrupo('editor');
+        dom.listaItemsEditor.textContent = '';
+        const items = packEditando.items || [];
+        dom.textoEditorVacio.style.display = items.length ? 'none' : 'block';
+
+        items.forEach((item, indice) => {
+            const fila = document.createElement('div');
+            fila.className = 'item-editor';
+
+            const miniatura = document.createElement('div');
+            miniatura.className = 'miniatura-editor';
+            miniatura.style.backgroundColor = PALETA_COLORES[indice % PALETA_COLORES.length];
+            miniatura.textContent = item.tipoMedia === 'audio' ? '🎵' : item.tipoMedia === 'video' ? '🎬' : '🖼';
+            obtenerUrlMedio(item.miniatura, 'editor').then((url) => {
+                if (!url || !fila.isConnected) return;
+                const imagen = document.createElement('img');
+                imagen.alt = '';
+                imagen.src = url;
+                miniatura.textContent = '';
+                miniatura.appendChild(imagen);
+            }).catch(() => null);
+
+            const entradaTitulo = document.createElement('input');
+            entradaTitulo.type = 'text';
+            entradaTitulo.className = 'titulo-item';
+            entradaTitulo.value = item.titulo || '';
+            entradaTitulo.maxLength = 90;
+            entradaTitulo.setAttribute('aria-label', 'Título del ítem ' + (indice + 1));
+            entradaTitulo.addEventListener('change', () => {
+                item.titulo = entradaTitulo.value.trim() || 'Sin título';
+                entradaTitulo.value = item.titulo;
+                guardarPackEditando();
+            });
+
+            const tipo = document.createElement('span');
+            tipo.className = 'tipo-item';
+            tipo.textContent = item.tipoMedia === 'audio' ? '🎵 Audio' : item.tipoMedia === 'video' ? '🎬 Video' : '🖼 Imagen';
+
+            const acciones = document.createElement('div');
+            acciones.className = 'acciones-item';
+
+            const subir = crearBotonAccion('↑', 'Mover arriba el ítem ' + (indice + 1), () => moverItemEditor(indice, -1));
+            subir.disabled = indice === 0;
+            const bajar = crearBotonAccion('↓', 'Mover abajo el ítem ' + (indice + 1), () => moverItemEditor(indice, 1));
+            bajar.disabled = indice === items.length - 1;
+            const borrar = crearBotonAccion('🗑', 'Borrar el ítem ' + (indice + 1), () => borrarItemEditor(indice));
+
+            acciones.appendChild(subir);
+            acciones.appendChild(bajar);
+            if (item.tipoMedia === 'audio') {
+                acciones.appendChild(crearBotonAccion('🖼 Portada', 'Elegir portada para ' + (item.titulo || 'audio'), () => {
+                    itemEsperandoPortada = item.id;
+                    dom.inputPortadaAudio.value = '';
+                    dom.inputPortadaAudio.click();
+                }));
+            }
+            acciones.appendChild(borrar);
+
+            fila.appendChild(miniatura);
+            fila.appendChild(entradaTitulo);
+            fila.appendChild(tipo);
+            fila.appendChild(acciones);
+            dom.listaItemsEditor.appendChild(fila);
+        });
+    }
+
+    function moverItemEditor(indice, delta) {
+        if (!packEditando) return;
+        const items = packEditando.items;
+        const destino = indice + delta;
+        if (destino < 0 || destino >= items.length) return;
+        const item = items.splice(indice, 1)[0];
+        items.splice(destino, 0, item);
+        guardarPackEditando();
+        renderizarEditor();
+    }
+
+    function borrarItemEditor(indice) {
+        if (!packEditando) return;
+        const item = packEditando.items.splice(indice, 1)[0];
+        if (!item) return;
+        const borrados = [];
+        if (item.miniatura) borrados.push(packsDB.borrarMedio(item.miniatura).catch(() => null));
+        if (item.media) borrados.push(packsDB.borrarMedio(item.media).catch(() => null));
+        Promise.all(borrados).then(() => {
+            guardarPackEditando();
+            renderizarEditor();
+        });
+    }
+
+    function agregarArchivosEditor(listaArchivos) {
+        if (!packEditando || !listaArchivos || !listaArchivos.length) return;
+        const totalAntes = (packEditando.items || []).length;
+        const archivos = Array.prototype.slice.call(listaArchivos);
+        let agregados = 0;
+        let rechazados = 0;
+
+        const cadena = archivos.reduce((promesa, archivo) => promesa.then(() => {
+            const tipoMedia = obtenerTipoMediaArchivo(archivo);
+            if (!tipoMedia || archivo.size > LIMITE_ARCHIVO_BYTES) {
+                rechazados++;
+                return null;
+            }
+
+            let idMedia = null;
+            let idMiniatura = null;
+            return packsDB.guardarMedio(archivo).then((id) => {
+                idMedia = id;
+                return generarMiniaturaParaArchivo(archivo, tipoMedia).catch(() => generarMiniaturaAudioBlob(160));
+            }).then((miniaturaBlob) => {
+                return packsDB.guardarMedio(miniaturaBlob);
+            }).then((idMini) => {
+                idMiniatura = idMini;
+                packEditando.items.push({
+                    id: generarId('it'),
+                    titulo: nombreSinExtension(archivo.name),
+                    miniatura: idMiniatura,
+                    media: idMedia,
+                    tipoMedia: tipoMedia,
+                    inicio: 0,
+                    fin: null
+                });
+                agregados++;
+            }).catch((error) => {
+                const limpieza = [];
+                if (idMedia) limpieza.push(packsDB.borrarMedio(idMedia).catch(() => null));
+                if (idMiniatura) limpieza.push(packsDB.borrarMedio(idMiniatura).catch(() => null));
+                return Promise.all(limpieza).then(() => {
+                    manejarErrorIndexedDB(error, 'No se pudo guardar uno de los archivos.');
+                });
+            });
+        }), Promise.resolve());
+
+        cadena.then(() => {
+            if (agregados) {
+                guardarPackEditando();
+                // Un pack recién creado no tenía una cantidad elegible; por defecto se juega completo.
+                if (totalAntes === 0) {
+                    actualizarLimitesPackPropio(packEditando);
+                    config.cantidades[packEditando.id] = (packEditando.items || []).length;
+                    guardarConfig();
+                }
+                renderizarEditor();
+                mostrarToast(agregados + (agregados === 1 ? ' archivo agregado.' : ' archivos agregados.'), 2600);
+            }
+            if (rechazados) {
+                mostrarToast(rechazados + ' archivo(s) se omitieron por tipo o tamaño.', 3600);
+            }
+        });
+    }
+
+    function cambiarPortadaAudio(archivo) {
+        if (!packEditando || !itemEsperandoPortada || !archivo) return;
+        const item = packEditando.items.find((candidato) => candidato.id === itemEsperandoPortada);
+        itemEsperandoPortada = null;
+        if (!item) return;
+        if (!archivo.type || archivo.type.indexOf('image/') !== 0 || archivo.size > LIMITE_ARCHIVO_BYTES) {
+            mostrarToast('La portada debe ser una imagen de hasta 200 MB.', 3200);
+            return;
+        }
+
+        const miniaturaVieja = item.miniatura;
+        reducirImagenBlob(archivo, 160).then((miniaturaBlob) => {
+            return packsDB.guardarMedio(miniaturaBlob);
+        }).then((nuevoId) => {
+            item.miniatura = nuevoId;
+            return guardarPackEditando().then(() => {
+                if (miniaturaVieja) packsDB.borrarMedio(miniaturaVieja).catch(() => null);
+                renderizarEditor();
+                mostrarToast('Portada actualizada.', 1800);
+            });
+        }).catch((error) => manejarErrorIndexedDB(error, 'No se pudo guardar la portada.'));
+    }
+
+    function duplicarPackPropio(pack) {
+        const ahora = new Date().toISOString();
+        const copia = serializarPack(pack);
+        copia.id = generarId('pack');
+        copia.nombre = (pack.nombre || 'Pack propio') + ' (copia)';
+        copia.creado = ahora;
+        copia.actualizado = ahora;
+
+        const itemsOriginales = pack.items || [];
+        copia.items = [];
+        const cadena = itemsOriginales.reduce((promesa, item) => promesa.then(() => {
+            return Promise.all([
+                item.media ? packsDB.obtenerMedio(item.media) : Promise.resolve(null),
+                item.miniatura ? packsDB.obtenerMedio(item.miniatura) : Promise.resolve(null)
+            ]).then((blobs) => {
+                const mediaBlob = blobs[0];
+                const miniaturaBlob = blobs[1];
+                if (!mediaBlob || !miniaturaBlob) return null;
+                return Promise.all([packsDB.guardarMedio(mediaBlob), packsDB.guardarMedio(miniaturaBlob)]).then((ids) => {
+                    copia.items.push({
+                        id: generarId('it'),
+                        titulo: item.titulo,
+                        miniatura: ids[1],
+                        media: ids[0],
+                        tipoMedia: item.tipoMedia,
+                        inicio: typeof item.inicio === 'number' ? item.inicio : 0,
+                        fin: typeof item.fin === 'number' ? item.fin : null
+                    });
+                });
+            });
+        }), Promise.resolve());
+
+        cadena.then(() => {
+            return packsDB.guardarPack(copia);
+        }).then(() => {
+            const adaptado = adaptarPackPropio(copia);
+            packsPropios.push(adaptado);
+            validarConfigConPacks();
+            renderizarControlesSetup();
+            mostrarToast('Pack duplicado.', 2200);
+        }).catch((error) => manejarErrorIndexedDB(error, 'No se pudo duplicar el pack.'));
+    }
+
+    function duplicarPackBase(pack) {
+        if (!packsDB.estaDisponible()) {
+            avisarIDBNoDisponible();
+            return;
+        }
+        mostrarToast('Duplicando ' + pack.nombre + '…', 1800);
+        const ahora = new Date().toISOString();
+        const copia = {
+            id: generarId('pack'),
+            nombre: pack.nombre + ' propio',
+            icono: pack.icono,
+            tipo: 'medios',
+            plantilla: null,
+            items: [],
+            creado: ahora,
+            actualizado: ahora
+        };
+
+        const catalogo = pack.generar(pack.max);
+        const cadena = catalogo.reduce((promesa, item) => promesa.then(() => {
+            const obtenerOriginal = item.imagen
+                ? fetch(item.imagen).then((respuesta) => {
+                    if (!respuesta.ok) throw new Error('No se pudo leer ' + item.imagen);
+                    return respuesta.blob();
+                })
+                : generarImagenTextoBlob(item, 480);
+
+            return obtenerOriginal.then((blobOriginal) => {
+                return Promise.all([
+                    packsDB.guardarMedio(blobOriginal),
+                    reducirImagenBlob(blobOriginal, 160).then((miniatura) => packsDB.guardarMedio(miniatura))
+                ]).then((ids) => {
+                    copia.items.push({
+                        id: generarId('it'),
+                        titulo: item.etiqueta,
+                        miniatura: ids[1],
+                        media: ids[0],
+                        tipoMedia: 'imagen',
+                        inicio: 0,
+                        fin: null
+                    });
+                });
+            });
+        }), Promise.resolve());
+
+        cadena.then(() => packsDB.guardarPack(copia)).then(() => {
+            const adaptado = adaptarPackPropio(copia);
+            packsPropios.push(adaptado);
+            validarConfigConPacks();
+            renderizarControlesSetup();
+            mostrarToast('Pack base duplicado como propio.', 2600);
+        }).catch((error) => manejarErrorIndexedDB(error, 'No se pudo duplicar el pack base.'));
+    }
+
+    function pedirBorrarPack(pack) {
+        mostrarConfirmacion('Borrar pack', 'Se borrará “' + pack.nombre + '” y todos sus archivos guardados. ¿Continuar?', () => {
+            packsDB.borrarPack(pack.id).then(() => {
+                packsPropios = packsPropios.filter((candidato) => candidato.id !== pack.id);
+                if (config.packId === pack.id) config.packId = 'numeros';
+                if (packSeleccionado.id === pack.id) packSeleccionado = packsBase[0];
+                guardarConfig();
+                validarConfigConPacks();
+                renderizarControlesSetup();
+                mostrarToast('Pack borrado.', 2200);
+            }).catch((error) => manejarErrorIndexedDB(error, 'No se pudo borrar el pack.'));
+        });
+    }
+
+    function cargarPacksPropios() {
+        if (!packsDB.estaDisponible()) {
+            avisarIDBNoDisponible();
+            validarConfigConPacks();
+            packSeleccionado = buscarPack(config.packId) || packsBase[0];
+            renderizarControlesSetup();
+            return;
+        }
+
+        packsDB.listarPacks().then((datos) => {
+            packsPropios = datos
+                .filter((pack) => pack && typeof pack.id === 'string' && Array.isArray(pack.items))
+                .map(adaptarPackPropio)
+                .sort((a, b) => String(a.actualizado || '').localeCompare(String(b.actualizado || '')));
+            validarConfigConPacks();
+            packSeleccionado = buscarPack(config.packId) || packsBase[0];
+            renderizarControlesSetup();
+        }).catch((error) => {
+            manejarErrorIndexedDB(error, 'No se pudieron cargar los packs propios.');
+            validarConfigConPacks();
+            packSeleccionado = buscarPack(config.packId) || packsBase[0];
+            renderizarControlesSetup();
+        });
+    }
+
+    // ---------- Juego: auto-giro, revelación, eliminación y pausa ----------
 
     function obtenerAutoRestanteActualMs() {
         if (autoTimeout !== null) {
@@ -743,6 +1510,28 @@
         dom.mediaGrande.appendChild(texto);
     }
 
+    function pintarImagenRevelacion(item) {
+        dom.mediaGrande.textContent = '';
+        dom.mediaGrande.classList.add('con-imagen');
+        dom.mediaGrande.style.background = '';
+
+        const imagen = document.createElement('img');
+        imagen.className = 'imagen-revelada';
+        imagen.alt = item.etiqueta;
+        imagen.src = item.imagen;
+        imagen.addEventListener('error', () => {
+            if (estado === 'revelando' && itemGanador === item) pintarTextoRevelacion(item);
+        });
+        dom.mediaGrande.appendChild(imagen);
+
+        // En packs propios la ruleta usa la miniatura; la revelación cambia al archivo original.
+        if (item.esPropio && item.mediaId) {
+            obtenerUrlMedio(item.mediaId, 'revelacion').then((url) => {
+                if (url && estado === 'revelando' && itemGanador === item) imagen.src = url;
+            }).catch(() => null);
+        }
+    }
+
     function mostrarRevelacion() {
         itemGanador = itemsRuleta[indiceGanador];
         if (!itemGanador) {
@@ -751,6 +1540,7 @@
             return;
         }
 
+        liberarUrlsGrupo('revelacion');
         estado = 'revelando';
         const orden = historial.length + 1;
         const tieneImagen = itemGanador.tipoMedia === 'imagen' && !!itemGanador.imagen;
@@ -758,19 +1548,7 @@
         dom.tituloRevelacion.textContent = tieneImagen ? itemGanador.etiqueta : packSeleccionado.icono + ' ' + packSeleccionado.nombre;
 
         if (tieneImagen) {
-            const itemMostrado = itemGanador;
-            dom.mediaGrande.textContent = '';
-            dom.mediaGrande.classList.add('con-imagen');
-            dom.mediaGrande.style.background = '';
-
-            const imagen = document.createElement('img');
-            imagen.className = 'imagen-revelada';
-            imagen.src = itemMostrado.imagen;
-            imagen.alt = itemMostrado.etiqueta;
-            imagen.addEventListener('error', () => {
-                if (estado === 'revelando' && itemGanador === itemMostrado) pintarTextoRevelacion(itemMostrado);
-            });
-            dom.mediaGrande.appendChild(imagen);
+            pintarImagenRevelacion(itemGanador);
         } else {
             pintarTextoRevelacion(itemGanador);
         }
@@ -785,6 +1563,7 @@
 
         limpiarTemporizadorExhibicion();
         cerrarModal(dom.modalRevelacion);
+        liberarUrlsGrupo('revelacion');
 
         const orden = historial.length + 1;
         historial.unshift({
@@ -856,61 +1635,91 @@
     }
 
     function armarPartida() {
-        packSeleccionado = packs.find((pack) => pack.id === config.packId) || packs[0];
+        packSeleccionado = buscarPack(config.packId) || packsBase[0];
+        if (!packTieneSuficientesItems(packSeleccionado)) {
+            mostrarToast('Este pack necesita al menos 2 ítems para jugar.', 3200);
+            renderizarControlesSetup();
+            return;
+        }
         if (packSeleccionado.seleccionable && obtenerModoSeleccion(packSeleccionado) === 'manual' && obtenerIdsSeleccionados(packSeleccionado).length < packSeleccionado.min) {
             renderizarControlesSetup();
             return;
         }
+        if (armandoPartida) return;
+        armandoPartida = true;
+        dom.btnIrRuleta.disabled = true;
+        liberarUrlsGrupo('juego');
 
-        idPartida++;
-        cancelarCuentaAuto(false);
-        limpiarTemporizadorExhibicion();
-        cerrarModal(dom.modalRevelacion);
-        cerrarModal(dom.modalFin);
+        construirItemsPartida(packSeleccionado).then((items) => {
+            if (items.length < 1) throw new Error('El pack no tiene ítems seleccionados.');
+            idPartida++;
+            cancelarCuentaAuto(false);
+            limpiarTemporizadorExhibicion();
+            cerrarModal(dom.modalRevelacion);
+            cerrarModal(dom.modalFin);
+            liberarUrlsGrupo('setup');
+            liberarUrlsGrupo('revelacion');
 
-        itemsRuleta = construirItemsPartida(packSeleccionado);
-        totalInicial = itemsRuleta.length;
-        historial = [];
-        estado = 'espera';
-        pausado = false;
-        indiceGanador = -1;
-        itemGanador = null;
+            itemsRuleta = items;
+            totalInicial = itemsRuleta.length;
+            historial = [];
+            estado = 'espera';
+            pausado = false;
+            indiceGanador = -1;
+            itemGanador = null;
 
-        dom.pantallaSetup.style.display = 'none';
-        dom.pantallaJuego.style.display = 'flex';
-        dom.badgePartida.style.display = 'block';
-        if (document.activeElement && typeof document.activeElement.blur === 'function') {
-            document.activeElement.blur();
-        }
+            dom.pantallaSetup.style.display = 'none';
+            dom.pantallaEditor.style.display = 'none';
+            dom.pantallaJuego.style.display = 'flex';
+            dom.badgePartida.style.display = 'block';
+            if (document.activeElement && typeof document.activeElement.blur === 'function') {
+                document.activeElement.blur();
+            }
 
-        if (!ruleta) ruleta = crearRuleta(dom.canvasRuleta);
-        requestAnimationFrame(() => {
-            ruleta.redimensionar();
-            ruleta.dibujar(itemsRuleta);
+            if (!ruleta) ruleta = crearRuleta(dom.canvasRuleta);
+            requestAnimationFrame(() => {
+                ruleta.redimensionar();
+                ruleta.dibujar(itemsRuleta);
+            });
+
+            actualizarInterfaz();
+        }).catch((error) => {
+            console.warn('No se pudo armar la partida.', error);
+            mostrarToast('No se pudo preparar la ruleta con ese pack.', 3200);
+            renderizarControlesSetup();
+        }).then(() => {
+            armandoPartida = false;
+            if (dom.pantallaSetup.style.display !== 'none') actualizarEstadoSeleccionManual();
         });
-
-        actualizarInterfaz();
     }
 
     function reiniciarPartida() {
-        idPartida++;
-        cancelarCuentaAuto(false);
-        limpiarTemporizadorExhibicion();
-        cerrarModal(dom.modalRevelacion);
-        cerrarModal(dom.modalFin);
+        const idAlSolicitar = idPartida;
+        liberarUrlsGrupo('juego');
+        construirItemsPartida(packSeleccionado).then((items) => {
+            if (idAlSolicitar !== idPartida) return;
+            idPartida++;
+            cancelarCuentaAuto(false);
+            limpiarTemporizadorExhibicion();
+            cerrarModal(dom.modalRevelacion);
+            cerrarModal(dom.modalFin);
+            liberarUrlsGrupo('revelacion');
 
-        itemsRuleta = construirItemsPartida(packSeleccionado);
-        totalInicial = itemsRuleta.length;
-        historial = [];
-        estado = 'espera';
-        pausado = false;
-        indiceGanador = -1;
-        itemGanador = null;
+            itemsRuleta = items;
+            totalInicial = itemsRuleta.length;
+            historial = [];
+            estado = 'espera';
+            pausado = false;
+            indiceGanador = -1;
+            itemGanador = null;
 
-        ruleta.dibujar(itemsRuleta);
-        actualizarInterfaz();
-        if (config.auto) iniciarCuentaAuto();
-        mostrarToast('Ruleta reiniciada', 1800);
+            ruleta.dibujar(itemsRuleta);
+            actualizarInterfaz();
+            if (config.auto) iniciarCuentaAuto();
+            mostrarToast('Ruleta reiniciada', 1800);
+        }).catch(() => {
+            mostrarToast('No se pudo reiniciar la ruleta.', 2600);
+        });
     }
 
     function pedirReinicio() {
@@ -923,12 +1732,15 @@
         limpiarTemporizadorExhibicion();
         cerrarModal(dom.modalRevelacion);
         cerrarModal(dom.modalFin);
+        liberarUrlsGrupo('revelacion');
+        liberarUrlsGrupo('juego');
 
         estado = 'espera';
         pausado = false;
         dom.pantallaJuego.style.display = 'none';
         dom.pantallaSetup.style.display = 'flex';
         dom.badgePartida.style.display = 'none';
+        validarConfigConPacks();
         renderizarControlesSetup();
     }
 
@@ -1016,6 +1828,54 @@
             if (evento.target === dom.modalRevelacion) cerrarRevelacion();
         });
 
+        dom.inputNombrePack.addEventListener('change', () => {
+            if (!packEditando) return;
+            packEditando.nombre = dom.inputNombrePack.value.trim() || 'Pack propio';
+            dom.inputNombrePack.value = packEditando.nombre;
+            guardarPackEditando();
+        });
+        dom.inputIconoPack.addEventListener('change', () => {
+            if (!packEditando) return;
+            packEditando.icono = dom.inputIconoPack.value.trim() || '😀';
+            dom.inputIconoPack.value = packEditando.icono;
+            guardarPackEditando();
+        });
+        dom.btnVolverEditor.addEventListener('click', cerrarEditor);
+        dom.btnElegirArchivos.addEventListener('click', (evento) => {
+            evento.stopPropagation();
+            dom.inputArchivosEditor.click();
+        });
+        dom.inputArchivosEditor.addEventListener('change', () => {
+            agregarArchivosEditor(dom.inputArchivosEditor.files);
+            dom.inputArchivosEditor.value = '';
+        });
+        dom.inputPortadaAudio.addEventListener('change', () => {
+            cambiarPortadaAudio(dom.inputPortadaAudio.files[0]);
+            dom.inputPortadaAudio.value = '';
+        });
+        dom.zonaArrastre.addEventListener('click', () => dom.inputArchivosEditor.click());
+        dom.zonaArrastre.addEventListener('keydown', (evento) => {
+            if (evento.key === 'Enter' || evento.key === ' ') {
+                evento.preventDefault();
+                dom.inputArchivosEditor.click();
+            }
+        });
+        ['dragenter', 'dragover'].forEach((tipo) => {
+            dom.zonaArrastre.addEventListener(tipo, (evento) => {
+                evento.preventDefault();
+                dom.zonaArrastre.classList.add('arrastrando');
+            });
+        });
+        ['dragleave', 'drop'].forEach((tipo) => {
+            dom.zonaArrastre.addEventListener(tipo, (evento) => {
+                evento.preventDefault();
+                dom.zonaArrastre.classList.remove('arrastrando');
+            });
+        });
+        dom.zonaArrastre.addEventListener('drop', (evento) => {
+            if (evento.dataTransfer && evento.dataTransfer.files) agregarArchivosEditor(evento.dataTransfer.files);
+        });
+
         document.addEventListener('keydown', (evento) => {
             const esEspacio = evento.key === ' ' || evento.code === 'Space';
             if (!esEspacio && evento.key !== 'Enter') return;
@@ -1029,6 +1889,9 @@
         });
     }
 
+    validarConfigConPacks();
+    packSeleccionado = buscarPack(config.packId) || packsBase[0];
     inicializarEventos();
     renderizarControlesSetup();
+    cargarPacksPropios();
 })();
