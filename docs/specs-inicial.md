@@ -51,6 +51,7 @@ Juegos-Hub/
 │   │       ├── Letrado/        # Juego 2 (letra aleatoria + categoría) — ACTIVO
 │   │       ├── Trivia/         # Juego 3 (Mente Maestra, por equipos) — ACTIVO
 │   │       ├── Bingo/          # Ruleta de números/letras — ACTIVO
+│   │       ├── ConectandoLetras/ # Juego de cartas de letras — ACTIVO
 │   │       ├── Juego4/         # Placeholder VACÍO (script.js sin contenido)
 │   │       └── Juego5/         # Prototipo aislado de Basta (NO integrado al hub)
 │   ├── api/                    # Placeholder FastAPI (todo comentado)
@@ -78,17 +79,19 @@ Toda la persistencia se hace con estas claves en `localStorage`:
 
 | Clave | Tipo | Contenido | Quien la usa |
 |---|---|---|---|
-| `arcade_salas` | JSON (Array) | Lista de salas con sus jugadores | Hub + Basta/Letrado/Trivia |
-| `arcade_sala_activa` | String | `idSala` de la sala seleccionada | Hub + Basta/Letrado/Trivia |
-| `arcade_config` | JSON | `{ modoOscuro, volumen, idioma }` | Hub + Basta/Letrado/Trivia + Bingo (volumen) |
-| `arcade_modo_oscuro` | String `"true"`/`"false"` | Estado modo oscuro (duplicado de `arcade_config.modoOscuro`) | Basta/Letrado/Trivia + Bingo |
+| `arcade_salas` | JSON (Array) | Lista de salas con sus jugadores | Hub + Basta/Letrado/Trivia/Conectando Letras |
+| `arcade_sala_activa` | String | `idSala` de la sala seleccionada | Hub + Basta/Letrado/Trivia/Conectando Letras |
+| `arcade_config` | JSON | `{ modoOscuro, volumen, idioma }` | Hub + Basta/Letrado/Trivia/Conectando Letras + Bingo (volumen) |
+| `arcade_modo_oscuro` | String `"true"`/`"false"` | Estado modo oscuro (duplicado de `arcade_config.modoOscuro`) | Basta/Letrado/Trivia + Bingo; Conectando Letras la sincroniza al escribir |
 | `arcade_bingo_config` | JSON | Configuración de Bingo: pack, cantidad por pack, eliminación, auto-giro y tiempos | Bingo |
-| `no_mostrar_reglas_<Juego>` | String `"true"` | Ocultar modal de reglas al cargar | Basta/Letrado/Trivia |
+| `arcade_conectando_config` | JSON | Configuración de Conectando Letras: cantidad de mazos, letras activas, especiales y segundos de revelado | Conectando Letras |
+| `no_mostrar_reglas_<Juego>` | String `"true"` | Ocultar modal de reglas al cargar | Basta/Letrado/Trivia/Conectando Letras |
 
 > `[DISCREPANCIA]` El modo oscuro se guarda en DOS lugares: `arcade_config.modoOscuro` (hub)
-> y `arcade_modo_oscuro` (juegos). El hub escribe `arcade_config`; los juegos leen
-> `arcade_modo_oscuro`. Si se cambia el tema desde el hub, los juegos no necesariamente
-> reflejan el mismo estado. Confirmado como estado as-is.
+> y `arcade_modo_oscuro` (juegos). El hub escribe `arcade_config`; Basta, Letrado, Trivia
+> y Bingo leen `arcade_modo_oscuro`. Conectando Letras prioriza `arcade_config.modoOscuro`
+> y, cuando se cambia el tema desde su propia configuración, escribe ambas claves para
+> mantener compatibilidad. Confirmado como estado as-is.
 
 ### 3.1 Modelo de datos en localStorage
 
@@ -141,7 +144,7 @@ Archivo: `src/frontend/index.html` + `script.js`.
 - **Login:** botón "Iniciar Sesión" que solo muestra un `alert('Próximamente')`. No hay auth.
 
 ### 4.3 Grid de juegos
-El hub muestra **4 tarjetas activas**: Basta, Letrado, Trivia y Bingo.
+El hub muestra **5 tarjetas activas**: Basta, Letrado, Trivia, Bingo y Conectando Letras.
 > `[HECHO]` **Juego4 y Juego5 NO están enlazados desde el hub.** Solo se accede a ellos
 > abriendo directamente su `index.html`. Confirmado: Juego5 es un prototipo aislado y
 > Juego4 es un placeholder vacío.
@@ -584,14 +587,141 @@ del ítem y usa el temporizador normal de exhibición para no bloquear la partid
 
 ---
 
-## 9. Juego4 (`src/frontend/Juegos/Juego4/`)
+## 9. Juego: Conectando Letras (`src/frontend/Juegos/ConectandoLetras/`)
+
+Juego de cartas para **2 a 6 jugadores** de la sala activa. Cada jugador tiene su propio
+mazo. En cada ronda todos dan vuelta una carta al mismo tiempo y las cartas sobre la mesa
+forman las reglas de la palabra que hay que decir. No hay input de texto ni validación
+automática: los jugadores/moderador deciden manualmente quién perdió. Gana quien se queda
+sin cartas; si varios lo logran en la misma ronda, empatan.
+
+### 9.1 Archivos y conexión con el hub
+
+```text
+ConectandoLetras/
+├── index.html   # estructura de setup, mesa, modales y panel lateral
+├── style.css    # estética del hub con variables CSS y modo oscuro
+├── mazo.js      # composición, mezcla y reparto (funciones puras)
+└── script.js    # flujo de partida, UI y persistencia
+```
+
+- Lee `arcade_salas`, `arcade_sala_activa` y `arcade_config` al arrancar.
+- Requiere sala activa con entre **2 y 6 jugadores**. Si no hay sala, tiene menos de 2 o
+  tiene más de 6 jugadores, muestra un aviso claro con enlace al hub; no redirige
+  automáticamente.
+- Los nombres y datos de jugadores se insertan con `textContent`/`createElement`; no se
+  usa `innerHTML` con datos de usuario.
+
+### 9.2 Composición del mazo
+
+Cada mazo grande tiene **120 cartas**. La cantidad de mazos es configurable (1 por
+defecto, mínimo 1) y multiplica la composición completa.
+
+**Cartas azules (52): la palabra debe contener la letra.**
+
+A 4 · B 1 · C 2 · D 2 · E 4 · F 1 · G 1 · H 1 · I 2 · J 1 · K 1 · L 3 · M 2 · N 3 ·
+Ñ 1 · O 4 · P 2 · Q 1 · R 3 · S 3 · T 3 · U 2 · V 1 · W 1 · X 1 · Y 1 · Z 1
+
+**Cartas rojas (45): la palabra no debe contener la letra.**
+
+A 2 · B 2 · C 2 · D 2 · E 2 · F 2 · G 2 · H 1 · I 2 · J 1 · K 1 · L 2 · M 2 · N 2 ·
+Ñ 1 · O 2 · P 2 · Q 1 · R 2 · S 2 · T 2 · U 2 · V 2 · W 1 · X 1 · Y 1 · Z 1
+
+**Cartas especiales (23):**
+
+| Carta | Cantidad | Efecto |
+|---|---:|---|
+| Cambio | 6 | En esa ronda las rojas pasan a ser obligatorias y las azules, prohibidas |
+| Tema obligatorio | 10 | La palabra debe ser del tema; se sortea al revelar la carta entre País, Animal, Comida, Nombre, Película y Famoso |
+| Longitud: exactamente 2 sílabas | 2 | Restringe la palabra |
+| Longitud: exactamente 3 sílabas | 2 | Restringe la palabra |
+| Longitud: 4 o más sílabas | 2 | Restringe la palabra |
+| Desafío: deletrear la palabra | 1 | Hay que deletrearla después de decirla |
+
+### 9.3 Configuración persistida
+
+Conectando Letras usa la clave `arcade_conectando_config` con esta forma:
+
+```js
+{
+  cantidadMazos: 1,
+  segundosRevelado: 3,
+  letrasActivas: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'Ñ', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z'],
+  especialesActivos: {
+    cambio: true,
+    tema: true,
+    longitud2: true,
+    longitud3: true,
+    longitud4mas: true,
+    deletrear: true
+  }
+}
+```
+
+- La grilla de letras reproduce el patrón de Basta. Desactivar una letra excluye sus
+  cartas azules **y** rojas.
+- Cada tipo de especial puede activarse o desactivarse de forma independiente.
+- `segundosRevelado` es la cuenta regresiva hasta dar vuelta las cartas (default 3,
+  mínimo 1).
+- No se edita la cantidad de cartas por letra.
+- Si la configuración genera menos cartas que jugadores, el reparto se bloquea con un
+  aviso para activar más cartas o sumar mazos.
+- Si se cambia la configuración durante una partida, el nuevo mazo se aplica al próximo
+  reparto; los segundos se usan desde la próxima ronda.
+
+### 9.4 Aleatoriedad y reparto
+
+`mazo.js` no depende del DOM. Expone funciones puras en `window.ConectandoMazo` para el
+navegador y en `module.exports` para verificación con Node:
+
+- `construirMazo(config)`: genera las cartas sin mezclar.
+- `mezclar(cartas)`: Fisher–Yates con `crypto.getRandomValues` y muestreo por rechazo
+  para evitar sesgo de módulo; no muta el array recibido.
+- `repartirAleatorio(cartas, cantidadJugadores)`: mezcla y reparte entre 2 y 6 jugadores.
+  Si el total no es divisible, algunos jugadores reciben una carta más.
+- `elegirTemaAleatorio()`: sortea el tema de una carta Tema al revelarla.
+
+### 9.5 Flujo de una partida
+
+1. **Setup:** muestra jugadores, configuración y botón **Repartir cartas**.
+2. **Reparto:** se construye el mazo total, se mezcla y se reparte al azar entre los
+   jugadores de la sala.
+3. **Inicio de ronda:** se mezcla el mazo de cada jugador. La mesa muestra los dorsos y
+   una cuenta regresiva visible de N segundos.
+4. **Revelación:** al llegar a cero se dan vuelta todas las cartas juntas, una carta de
+   arriba por jugador. Si sale Tema obligatorio, el tema se sortea en ese momento.
+5. **Juego:** no hay turnos ni reloj. Todos dicen palabras que cumplan las cartas de la
+   mesa y el grupo decide cuándo cerrar la ronda.
+6. **Cierre:** se presiona el botón con el nombre del perdedor. Ese jugador recibe todas
+   las cartas reveladas de la ronda en su mazo.
+7. Después de cada cierre se revisa si algún jugador quedó sin cartas. Si hay uno, gana;
+   si hay varios, empatan. La partida termina inmediatamente.
+8. **Puntaje:** cada ganador suma **+100** a `puntajeGlobal` dentro de `arcade_salas` y
+   se muestra el modal de fin.
+
+La pausa detiene la cuenta regresiva si todavía no se revelaron cartas; durante la ronda
+deshabilita los botones para marcar perdedor. **Terminar partida** pide confirmación,
+descarta la partida actual sin sumar puntos y vuelve al setup.
+
+### 9.6 Cancelaciones (no se marcan en pantalla)
+
+Las cancelaciones son parte de la atención de los jugadores y la UI no las resalta:
+
+- la misma letra en azul y roja se cancela;
+- dos cartas de tema se cancelan entre sí;
+- dos cartas de longitud se cancelan entre sí;
+- un número par de cartas Cambio se cancela entre sí.
+
+---
+
+## 10. Juego4 (`src/frontend/Juegos/Juego4/`)
 
 **Placeholder vacío.** `script.js` no tiene contenido. `index.html`/`style.css` existen pero
 sin lógica. No está enlazado desde el hub. Confirmado: slot de reserva sin juego asignado.
 
 ---
 
-## 10. Juego5 (`src/frontend/Juegos/Juego5/`)
+## 11. Juego5 (`src/frontend/Juegos/Juego5/`)
 
 **Prototipo aislado** de Basta (versión simplificada). Confirmado: prototipo independiente.
 
@@ -609,9 +739,9 @@ sin lógica. No está enlazado desde el hub. Confirmado: slot de reserva sin jue
 
 ---
 
-## 11. Sistemas transversales (compartidos por Basta, Letrado y Trivia)
+## 12. Sistemas transversales (compartidos por Basta, Letrado y Trivia)
 
-### 11.1 Conexión con el hub
+### 12.1 Conexión con el hub
 Los 3 juegos arrancan leyendo:
 ```js
 let salasHub = JSON.parse(localStorage.getItem('arcade_salas')) || [];
@@ -621,7 +751,7 @@ let salaActiva = salasHub.find(s => s.idSala === idSalaActiva);
 Si no hay sala activa o no tiene jugadores → `window.location.href = '../../index.html'`
 (redirige al hub). Por eso **es obligatorio crear y activar una sala antes de jugar**.
 
-### 11.2 Jugadores de partida vs jugadores del hub
+### 12.2 Jugadores de partida vs jugadores del hub
 Cada juego crea `jugadoresPartida` mapeando `salaActiva.jugadores` añadiendo:
 - `puntosMesa: 0` (puntos de la partida actual, no globales)
 - `pasapalabras: configJuego.pasapalabras` (Basta/Letrado)
@@ -629,7 +759,7 @@ Cada juego crea `jugadoresPartida` mapeando `salaActiva.jugadores` añadiendo:
 Al finalizar, `puntosMesa` se suma a `puntajeGlobal` del jugador correspondiente en
 `salasHub` y se persiste `arcade_salas`.
 
-### 11.3 Modales y mensajería comunes
+### 12.3 Modales y mensajería comunes
 - **Toast** (`mostrarToast`): notificaciones efímeras.
 - **Confirmación** (`mostrarConfirmacion`): modal sí/no con callback.
 - **Resultado** (`mostrarResultado`, en Letrado/Trivia): modal con icono/título/mensaje.
@@ -640,48 +770,48 @@ Al finalizar, `puntosMesa` se suma a `puntajeGlobal` del jugador correspondiente
   al clickear fuera del contenido (si `e.target === overlay`). Implementado en el hub y en
   Basta, Letrado y Trivia vía `DOMContentLoaded` → `querySelectorAll('.modal-overlay')`.
 
-### 11.4 Audio (Web Audio API)
+### 12.4 Audio (Web Audio API)
 - `audioCtx` creado al cargar (Basta sin try/catch; Letrado con try/catch "blindado").
 - `reproducirTick()`: oscilador sine 800Hz, gain `(volumen/100)*0.1`, decay 0.05s.
 - Respeta `configGlobal.volumen` (0 → silencio).
 
-### 11.5 Modo oscuro
+### 12.5 Modo oscuro
 - Clase `dark-mode` en `<body>`, controlada por variables CSS en `style.css`.
 - Basta/Letrado tienen toggle propio en su modal de config; escriben `arcade_modo_oscuro`.
 - Trivia solo lee `arcade_modo_oscuro` al cargar (sin toggle propio).
 - El hub usa `arcade_config.modoOscuro`.
 
-### 11.6 Reglas de pasapalabras entre rondas (`reglaPasapalabra`)
+### 12.6 Reglas de pasapalabras entre rondas (`reglaPasapalabra`)
 Aplica a Basta y Letrado:
 - `reset`: al iniciar ronda (no la 1), cada jugador vuelve a `configJuego.pasapalabras`.
 - `add1`: suma 1 sin superar el máximo configurado.
 - `none`: se mantienen los que le quedaron al jugador.
 
-### 11.7 Rotación de orden
+### 12.7 Rotación de orden
 `rotarJugadores()` (Basta/Letrado): mueve el primer jugador de `jugadoresPartida` al final,
 para que el orden de inicio rote entre rondas.
 
 ---
 
-## 12. Backend y Tests (estado placeholder)
+## 13. Backend y Tests (estado placeholder)
 
-### 12.1 Backend (`src/api/`, `src/core/`, `src/games/`)
+### 13.1 Backend (`src/api/`, `src/core/`, `src/games/`)
 - `src/api/main.py`: FastAPI **completamente comentado**. No se ejecuta.
 - `routers/auth.py`, `routers/salas.py`, `routers/partidas.py`: endpoints CRUD comentados.
 - `models/schemas.py`: modelos Pydantic (Sala, Jugador) comentados.
 - `models/database.py`, `core/database.py`, `core/auth.py`: placeholders.
 - `requirements.txt`: fastapi 0.104.1, uvicorn, pydantic 2.5, pytest, httpx — sin uso real.
 
-### 12.2 Esquema DB propuesto (`docs/esquema_db.md`)
+### 13.2 Esquema DB propuesto (`docs/esquema_db.md`)
 Esquema PostgreSQL **no implementado**: tablas `usuarios`, `salas`, `jugadores`, `partidas`,
 `puntajes_partida`, `categorias`. Incluye estrategia de migración desde localStorage.
 
-### 12.3 Tests (`tests/`)
+### 13.3 Tests (`tests/`)
 Todos los archivos son placeholders con imports y funciones comentadas. No hay tests reales.
 
 ---
 
-## 13. Reglas del agente (`.devinrules`) — resumen
+## 14. Reglas del agente (`.devinrules`) — resumen
 
 - Responder y comentar en español.
 - Frontend en `src/frontend/`; backend futuro en `src/api`, `src/core`, `src/games`.
@@ -692,7 +822,7 @@ Todos los archivos son placeholders con imports y funciones comentadas. No hay t
 
 ---
 
-## 14. Glosario rápido para el agente
+## 15. Glosario rápido para el agente
 
 | Término | Significado |
 |---|---|
@@ -710,7 +840,7 @@ Todos los archivos son placeholders con imports y funciones comentadas. No hay t
 
 ---
 
-## 15. Cómo levantar el producto hoy
+## 16. Cómo levantar el producto hoy
 
 No requiere build ni servidor. Servir estáticamente la carpeta `src/frontend/`:
 - Abrir `src/frontend/index.html` directamente, o
@@ -719,11 +849,11 @@ No requiere build ni servidor. Servir estáticamente la carpeta `src/frontend/`:
 
 **Flujo mínimo para Basta/Letrado/Trivia:** crear una sala con ≥1 jugador → marcarla activa (★) → elegir un juego
 → el moderador opera la partida → al finalizar, los puntos se suman al ranking de la sala.
-Bingo es independiente y no exige sala activa.
+Conectando Letras sigue el mismo flujo pero exige entre 2 y 6 jugadores. Bingo es independiente y no exige sala activa.
 
 ---
 
-## 16. Discrepancias y deuda técnica conocida (resumen)
+## 17. Discrepancias y deuda técnica conocida (resumen)
 
 1. **Puntos por acierto inexistentes** en Basta y Letrado (modales mienten vs código). Confirmado as-is.
 2. **Modo oscuro duplicado** entre `arcade_config.modoOscuro` (hub) y `arcade_modo_oscuro` (juegos).
@@ -736,7 +866,14 @@ Bingo es independiente y no exige sala activa.
 
 ---
 
-## 17. Changelog de cambios aplicados
+## 18. Changelog de cambios aplicados
+
+### Conectando Letras
+- **Implementado el juego completo**: nueva carpeta `Juegos/ConectandoLetras/`, tarjeta
+  activa en el hub, setup con configuración persistida en `arcade_conectando_config`,
+  construcción/mezcla/reparto del mazo en `mazo.js`, cuenta regresiva simultánea,
+  marcado manual del perdedor, fin por jugadores sin cartas y +100 a `puntajeGlobal`
+  para ganadores o empatados.
 
 ### Bingo
 - **Implementadas etapas 1 y 2**: nueva carpeta `Juegos/Bingo/`, tarjeta activa en el hub,
