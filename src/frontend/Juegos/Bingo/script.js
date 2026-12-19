@@ -4,6 +4,9 @@
 
     const CLAVE_CONFIG = 'arcade_bingo_config';
     const LIMITE_ARCHIVO_BYTES = 200 * 1024 * 1024;
+    const LIMITE_IMPORTACION_BYTES = 300 * 1024 * 1024;
+    const FORMATO_PACK_EXPORTADO = 'arcade-bingo-pack';
+    const VERSION_PACK_EXPORTADO = 1;
     const PALETA_COLORES = ['#3498db', '#e74c3c', '#f1c40f', '#9b59b6', '#2ecc71', '#e67e22', '#1abc9c', '#e84393'];
     const packsBase = obtenerPacksBase();
     const plantillasPacks = obtenerPlantillasPacks();
@@ -122,6 +125,8 @@
         pantallaJuego: document.getElementById('pantallaJuego'),
         pantallaEditor: document.getElementById('pantallaEditor'),
         gridPacks: document.getElementById('gridPacks'),
+        btnImportarPack: document.getElementById('btnImportarPack'),
+        inputImportarPack: document.getElementById('inputImportarPack'),
         filaCantidad: document.getElementById('filaCantidad'),
         textoRangoCantidad: document.getElementById('textoRangoCantidad'),
         inputCantidadRango: document.getElementById('inputCantidadRango'),
@@ -182,12 +187,32 @@
         listaItemsEditor: document.getElementById('listaItemsEditor')
     };
 
+    const focosPreviosModales = new WeakMap();
+
     function mostrarModal(elemento) {
+        if (elemento.classList.contains('visible')) return;
+        focosPreviosModales.set(elemento, document.activeElement);
         elemento.classList.add('visible');
+        const objetivo = elemento.querySelector('.btn-guardar') || elemento.querySelector('button, [tabindex]');
+        if (objetivo) {
+            setTimeout(() => {
+                if (elemento.classList.contains('visible')) objetivo.focus();
+            }, 0);
+        }
     }
 
     function cerrarModal(elemento) {
+        const estabaVisible = elemento.classList.contains('visible');
         elemento.classList.remove('visible');
+        const previo = focosPreviosModales.get(elemento);
+        focosPreviosModales.delete(elemento);
+        let destino = previo;
+        if ((!destino || destino === document.body) && elemento === dom.modalRevelacion) destino = dom.btnGirar;
+        if (estabaVisible && destino && typeof destino.focus === 'function') {
+            setTimeout(() => {
+                if (document.contains(destino) && !destino.disabled) destino.focus();
+            }, 0);
+        }
     }
 
     function mostrarToast(mensaje, duracion) {
@@ -557,6 +582,7 @@
         if (pack.esPropio) {
             acciones.appendChild(crearBotonAccion('Editar', 'Editar pack ' + pack.nombre, () => abrirEditorPack(pack)));
             acciones.appendChild(crearBotonAccion('Duplicar', 'Duplicar pack ' + pack.nombre, () => duplicarPackPropio(pack)));
+            acciones.appendChild(crearBotonAccion('Exportar', 'Exportar pack ' + pack.nombre, () => exportarPackPropio(pack)));
             acciones.appendChild(crearBotonAccion('Borrar', 'Borrar pack ' + pack.nombre, () => pedirBorrarPack(pack)));
         } else {
             acciones.appendChild(crearBotonAccion('Duplicar', 'Duplicar pack ' + pack.nombre, () => duplicarPackBase(pack)));
@@ -1262,7 +1288,7 @@
 
         const cadena = archivos.reduce((promesa, archivo) => promesa.then(() => {
             const tipoMedia = obtenerTipoMediaArchivo(archivo);
-            if (!tipoMedia || archivo.size > LIMITE_ARCHIVO_BYTES) {
+            if (!tipoMedia || !archivo.size || archivo.size > LIMITE_ARCHIVO_BYTES) {
                 rechazados++;
                 return null;
             }
@@ -1319,7 +1345,7 @@
         const item = packEditando.items.find((candidato) => candidato.id === itemEsperandoPortada);
         itemEsperandoPortada = null;
         if (!item) return;
-        if (!archivo.type || archivo.type.indexOf('image/') !== 0 || archivo.size > LIMITE_ARCHIVO_BYTES) {
+        if (!archivo.type || archivo.type.indexOf('image/') !== 0 || !archivo.size || archivo.size > LIMITE_ARCHIVO_BYTES) {
             mostrarToast('La portada debe ser una imagen de hasta 200 MB.', 3200);
             return;
         }
@@ -1432,6 +1458,283 @@
             renderizarControlesSetup();
             mostrarToast('Pack base duplicado como propio.', 2600);
         }).catch((error) => manejarErrorIndexedDB(error, 'No se pudo duplicar el pack base.'));
+    }
+
+    function blobABase64(blob) {
+        return new Promise((resolve, reject) => {
+            const lector = new FileReader();
+            lector.onload = function () {
+                const resultado = typeof lector.result === 'string' ? lector.result : '';
+                const coma = resultado.indexOf(',');
+                if (coma === -1) {
+                    reject(new Error('No se pudo codificar un medio.'));
+                    return;
+                }
+                resolve(resultado.slice(coma + 1));
+            };
+            lector.onerror = function () {
+                reject(new Error('No se pudo leer un medio para exportarlo.'));
+            };
+            lector.readAsDataURL(blob);
+        });
+    }
+
+    function base64ABlob(dataBase64, tipo) {
+        const limpio = String(dataBase64 || '').replace(/\s/g, '');
+        const maximoBase64 = Math.ceil(LIMITE_ARCHIVO_BYTES / 3) * 4 + 4;
+        if (!limpio || limpio.length % 4 !== 0 || limpio.length > maximoBase64 || !/^[A-Za-z0-9+/]*={0,2}$/.test(limpio)) {
+            throw new Error('Un medio del archivo no tiene un base64 válido.');
+        }
+
+        let binario;
+        try {
+            binario = atob(limpio);
+        } catch (error) {
+            throw new Error('Un medio del archivo no tiene un base64 válido.');
+        }
+        const bytes = new Uint8Array(binario.length);
+        for (let i = 0; i < binario.length; i++) bytes[i] = binario.charCodeAt(i);
+        return new Blob([bytes], { type: tipo });
+    }
+
+    function obtenerIdsMediosPack(pack) {
+        const ids = [];
+        (pack.items || []).forEach((item) => {
+            if (item.media && ids.indexOf(item.media) === -1) ids.push(item.media);
+            if (item.miniatura && ids.indexOf(item.miniatura) === -1) ids.push(item.miniatura);
+        });
+        return ids;
+    }
+
+    function nombreArchivoExportacion(pack) {
+        const base = String(pack.nombre || 'pack').trim()
+            .replace(/[\\/:*?"<>|]/g, '-')
+            .replace(/\s+/g, '-')
+            .slice(0, 60) || 'pack';
+        return base + '.bingo-pack.json';
+    }
+
+    function exportarPackPropio(pack) {
+        if (!pack || !pack.esPropio) return;
+        mostrarToast('Preparando exportación…', 1600);
+        const datosPack = serializarPack(pack);
+        const ids = obtenerIdsMediosPack(datosPack);
+
+        const entradas = [];
+        ids.reduce((promesa, id) => promesa.then(() => {
+            return packsDB.obtenerMedio(id).then((blob) => {
+                if (!blob) throw new Error('Falta un medio guardado del pack.');
+                return blobABase64(blob).then((dataBase64) => {
+                    entradas.push({
+                        id: id,
+                        tipo: blob.type || 'application/octet-stream',
+                        dataBase64: dataBase64
+                    });
+                });
+            });
+        }), Promise.resolve()).then(() => {
+            const medios = Object.create(null);
+            entradas.forEach((entrada) => {
+                medios[entrada.id] = {
+                    tipo: entrada.tipo,
+                    dataBase64: entrada.dataBase64
+                };
+            });
+
+            const contenido = JSON.stringify({
+                formato: FORMATO_PACK_EXPORTADO,
+                version: VERSION_PACK_EXPORTADO,
+                pack: datosPack,
+                medios: medios
+            }, null, 2);
+            const blob = new Blob([contenido], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const enlace = document.createElement('a');
+            enlace.href = url;
+            enlace.download = nombreArchivoExportacion(pack);
+            document.body.appendChild(enlace);
+            enlace.click();
+            enlace.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            mostrarToast('Pack exportado como JSON.', 2600);
+        }).catch((error) => manejarErrorIndexedDB(error, 'No se pudo exportar el pack.'));
+    }
+
+    function validarTextoImportado(valor, maximo, campo) {
+        if (typeof valor !== 'string' || !valor.trim()) throw new Error('El archivo importado no tiene ' + campo + ' válido.');
+        if (valor.length > maximo) throw new Error('El campo ' + campo + ' supera el máximo permitido.');
+        return valor.trim();
+    }
+
+    function obtenerRegistroMedioImportado(medios, id) {
+        if (typeof id !== 'string' || !id) throw new Error('Un ítem referencia un medio inválido.');
+        if (!Object.prototype.hasOwnProperty.call(medios, id)) throw new Error('Un ítem referencia un medio que no existe en el archivo.');
+        const registro = medios[id];
+        if (!registro || typeof registro !== 'object') throw new Error('Un medio del archivo tiene formato inválido.');
+        if (typeof registro.tipo !== 'string' || !obtenerTipoMediaArchivo({ type: registro.tipo })) {
+            throw new Error('Un medio del archivo tiene un tipo MIME no permitido.');
+        }
+        if (typeof registro.dataBase64 !== 'string') throw new Error('Un medio del archivo no tiene datos base64.');
+        return registro;
+    }
+
+    function validarNumeroImportado(valor, defecto, campo) {
+        if (valor === undefined || valor === null) return defecto;
+        if (typeof valor !== 'number' || !isFinite(valor) || valor < 0) throw new Error('El campo ' + campo + ' de un ítem no es válido.');
+        return valor;
+    }
+
+    function validarYDecodificarPackImportado(datos) {
+        if (!datos || typeof datos !== 'object' || Array.isArray(datos)) throw new Error('El archivo no tiene la estructura esperada.');
+        if (datos.formato !== FORMATO_PACK_EXPORTADO) throw new Error('El archivo no es un pack de Bingo.');
+        if (datos.version !== VERSION_PACK_EXPORTADO) throw new Error('La versión del pack no es compatible.');
+        if (!datos.pack || typeof datos.pack !== 'object' || Array.isArray(datos.pack)) throw new Error('El pack del archivo tiene formato inválido.');
+        if (datos.pack.tipo !== 'medios') throw new Error('Solo se pueden importar packs de medios.');
+        if (!Array.isArray(datos.pack.items)) throw new Error('El pack no tiene una lista de ítems válida.');
+        if (!datos.medios || typeof datos.medios !== 'object' || Array.isArray(datos.medios)) throw new Error('El archivo no tiene medios válidos.');
+
+        const plantilla = datos.pack.plantilla === null || datos.pack.plantilla === undefined ? null : datos.pack.plantilla;
+        if (plantilla !== null && ['memes', 'canciones', 'escenas'].indexOf(plantilla) === -1) {
+            throw new Error('La plantilla del pack importado no es válida.');
+        }
+
+        const validado = {
+            nombre: validarTextoImportado(datos.pack.nombre, 60, 'nombre'),
+            icono: validarTextoImportado(datos.pack.icono, 4, 'ícono'),
+            plantilla: plantilla,
+            items: [],
+            blobs: Object.create(null)
+        };
+        const idsRequeridos = [];
+        const mediosUsados = [];
+        const miniaturasUsadas = [];
+
+        datos.pack.items.forEach((itemCrudo) => {
+            if (!itemCrudo || typeof itemCrudo !== 'object' || Array.isArray(itemCrudo)) throw new Error('Un ítem del pack tiene formato inválido.');
+            const tipoMedia = itemCrudo.tipoMedia;
+            if (['imagen', 'video', 'audio'].indexOf(tipoMedia) === -1) throw new Error('Un ítem tiene un tipo de medio desconocido.');
+
+            const registroMedia = obtenerRegistroMedioImportado(datos.medios, itemCrudo.media);
+            const registroMiniatura = obtenerRegistroMedioImportado(datos.medios, itemCrudo.miniatura);
+            if (obtenerTipoMediaArchivo({ type: registroMedia.tipo }) !== tipoMedia) {
+                throw new Error('El tipo MIME de un medio no coincide con su ítem.');
+            }
+            if (obtenerTipoMediaArchivo({ type: registroMiniatura.tipo }) !== 'imagen') {
+                throw new Error('La miniatura de un ítem no es una imagen.');
+            }
+
+            const inicio = validarNumeroImportado(itemCrudo.inicio, 0, 'inicio');
+            const fin = itemCrudo.fin === null || itemCrudo.fin === undefined ? null : validarNumeroImportado(itemCrudo.fin, null, 'fin');
+            if (fin !== null && fin <= inicio) throw new Error('Un recorte tiene fin menor o igual al inicio.');
+            if (mediosUsados.indexOf(itemCrudo.media) !== -1 || miniaturasUsadas.indexOf(itemCrudo.miniatura) !== -1) {
+                throw new Error('El archivo reutiliza medios entre ítems; exportá cada ítem con sus propios archivos.');
+            }
+            mediosUsados.push(itemCrudo.media);
+            miniaturasUsadas.push(itemCrudo.miniatura);
+
+            validado.items.push({
+                titulo: validarTextoImportado(itemCrudo.titulo, 90, 'título'),
+                miniatura: itemCrudo.miniatura,
+                media: itemCrudo.media,
+                tipoMedia: tipoMedia,
+                inicio: inicio,
+                fin: fin
+            });
+            if (idsRequeridos.indexOf(itemCrudo.media) === -1) idsRequeridos.push(itemCrudo.media);
+            if (idsRequeridos.indexOf(itemCrudo.miniatura) === -1) idsRequeridos.push(itemCrudo.miniatura);
+        });
+
+        return idsRequeridos.reduce((promesa, id) => promesa.then(() => {
+            const registro = obtenerRegistroMedioImportado(datos.medios, id);
+            const blob = base64ABlob(registro.dataBase64, registro.tipo);
+            if (!blob.size) throw new Error('Un medio del archivo está vacío.');
+            if (blob.size > LIMITE_ARCHIVO_BYTES) throw new Error('Un medio supera el máximo de 200 MB.');
+            validado.blobs[id] = blob;
+        }), Promise.resolve()).then(() => validado);
+    }
+
+    function guardarPackImportado(validado) {
+        const idsRequeridos = [];
+        validado.items.forEach((item) => {
+            if (idsRequeridos.indexOf(item.media) === -1) idsRequeridos.push(item.media);
+            if (idsRequeridos.indexOf(item.miniatura) === -1) idsRequeridos.push(item.miniatura);
+        });
+
+        const mapaIds = Object.create(null);
+        const idsGuardados = [];
+        const cadena = idsRequeridos.reduce((promesa, idViejo) => promesa.then(() => {
+            return packsDB.guardarMedio(validado.blobs[idViejo]).then((idNuevo) => {
+                mapaIds[idViejo] = idNuevo;
+                idsGuardados.push(idNuevo);
+            });
+        }), Promise.resolve());
+
+        return cadena.then(() => {
+            const ahora = new Date().toISOString();
+            const pack = {
+                id: generarId('pack'),
+                nombre: validado.nombre,
+                icono: validado.icono,
+                tipo: 'medios',
+                plantilla: validado.plantilla,
+                items: validado.items.map((item) => ({
+                    id: generarId('it'),
+                    titulo: item.titulo,
+                    miniatura: mapaIds[item.miniatura],
+                    media: mapaIds[item.media],
+                    tipoMedia: item.tipoMedia,
+                    inicio: item.inicio,
+                    fin: item.fin
+                })),
+                creado: ahora,
+                actualizado: ahora
+            };
+            return packsDB.guardarPack(pack).then(() => pack);
+        }).catch((error) => {
+            return Promise.all(idsGuardados.map((id) => packsDB.borrarMedio(id).catch(() => null))).catch(() => null).then(() => {
+                throw error;
+            });
+        });
+    }
+
+    function importarPackArchivo(archivo) {
+        if (!archivo) return;
+        if (!packsDB.estaDisponible()) {
+            avisarIDBNoDisponible();
+            return;
+        }
+        if (!archivo.size) {
+            mostrarToast('El archivo de importación está vacío.', 3400);
+            return;
+        }
+        if (archivo.size > LIMITE_IMPORTACION_BYTES) {
+            mostrarToast('El archivo de importación supera el máximo de 300 MB.', 4200);
+            return;
+        }
+
+        mostrarToast('Importando pack…', 1800);
+        archivo.text().then((texto) => {
+            let datos;
+            try {
+                datos = JSON.parse(texto);
+            } catch (error) {
+                throw new Error('El archivo no es un JSON válido.');
+            }
+            return validarYDecodificarPackImportado(datos);
+        }).then((validado) => {
+            return guardarPackImportado(validado);
+        }).then((pack) => {
+            packsPropios.push(adaptarPackPropio(pack));
+            validarConfigConPacks();
+            renderizarControlesSetup();
+            mostrarToast('Pack importado: ' + pack.nombre, 3200);
+        }).catch((error) => {
+            if (error && (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED')) {
+                manejarErrorIndexedDB(error, 'No hay espacio suficiente para importar el pack.');
+                return;
+            }
+            mostrarToast('No se pudo importar el pack: ' + (error && error.message ? error.message : 'formato inválido.'), 5000);
+        });
     }
 
     function pedirBorrarPack(pack) {
@@ -1992,10 +2295,8 @@
             }
 
             if (!ruleta) ruleta = crearRuleta(dom.canvasRuleta);
-            requestAnimationFrame(() => {
-                ruleta.redimensionar();
-                ruleta.dibujar(itemsRuleta);
-            });
+            ruleta.redimensionar();
+            ruleta.dibujar(itemsRuleta);
 
             actualizarInterfaz();
         }).catch((error) => {
@@ -2097,6 +2398,11 @@
         dom.btnModoManual.addEventListener('click', () => establecerModoSeleccion('manual'));
         dom.btnSeleccionarTodos.addEventListener('click', () => marcarTodosLosItems(true));
         dom.btnSeleccionarNinguno.addEventListener('click', () => marcarTodosLosItems(false));
+        dom.btnImportarPack.addEventListener('click', () => dom.inputImportarPack.click());
+        dom.inputImportarPack.addEventListener('change', () => {
+            importarPackArchivo(dom.inputImportarPack.files[0]);
+            dom.inputImportarPack.value = '';
+        });
 
         dom.toggleEliminacion.addEventListener('click', () => {
             config.eliminacion = !config.eliminacion;
@@ -2195,6 +2501,13 @@
         });
 
         document.addEventListener('keydown', (evento) => {
+            if (evento.key === 'Escape') {
+                if (dom.modalConfirmacion.classList.contains('visible')) {
+                    evento.preventDefault();
+                    cerrarConfirmacion();
+                }
+                return;
+            }
             const esEspacio = evento.key === ' ' || evento.code === 'Space';
             if (!esEspacio && evento.key !== 'Enter') return;
             if (dom.pantallaJuego.style.display === 'none') return;

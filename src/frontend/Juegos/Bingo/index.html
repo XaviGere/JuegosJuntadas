@@ -27,6 +27,12 @@
 
                 <div class="grid-packs" id="gridPacks"></div>
 
+                <div class="importar-pack">
+                    <button type="button" id="btnImportarPack" aria-label="Importar un pack desde un archivo JSON">⬆ Importar pack</button>
+                    <span>Formato .json exportado desde Bingo</span>
+                    <input type="file" id="inputImportarPack" accept=".json,application/json" hidden>
+                </div>
+
                 <div class="opcion-fila opcion-cantidad" id="filaCantidad">
                     <b>Cantidad de ítems<small id="textoRangoCantidad">Entre 10 y 99</small></b>
                     <div class="control-cantidad">
@@ -167,7 +173,7 @@
         </section>
     </div>
 
-    <div class="modal-overlay" id="modalRevelacion">
+    <div class="modal-overlay" id="modalRevelacion" role="dialog" aria-modal="true" aria-labelledby="tituloRevelacion">
         <div class="revelar">
             <div class="numero-salida" id="numeroSalida">Salida #1</div>
             <h2 id="tituloRevelacion">Salió</h2>
@@ -182,7 +188,7 @@
         </div>
     </div>
 
-    <div class="modal-overlay" id="modalConfirmacion">
+    <div class="modal-overlay" id="modalConfirmacion" role="dialog" aria-modal="true" aria-labelledby="confirmTitulo">
         <div class="modal-contenido modal-pequeno">
             <h2 id="confirmTitulo">Atención</h2>
             <p id="confirmMensaje">¿Estás seguro?</p>
@@ -193,10 +199,10 @@
         </div>
     </div>
 
-    <div class="modal-overlay" id="modalFin">
+    <div class="modal-overlay" id="modalFin" role="dialog" aria-modal="true" aria-labelledby="tituloFin">
         <div class="modal-contenido modal-pequeno" style="text-align:center;">
             <div style="font-size:65px;margin-bottom:10px;">🎉</div>
-            <h2>¡Salieron todos!</h2>
+            <h2 id="tituloFin">¡Salieron todos!</h2>
             <p>La ruleta quedó vacía. Podés reiniciarla con el mismo relleno.</p>
             <div class="modal-botones-columna">
                 <button class="btn-guardar" id="btnReiniciarFin">Reiniciar</button>
@@ -204,7 +210,7 @@
         </div>
     </div>
 
-    <div id="toastContainer" class="toast-container"></div>
+    <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
     <script src="packs-base.js"></script>
     <script src="packs.js"></script>
