@@ -101,6 +101,9 @@
     let packEditando = null;
     let itemEsperandoPortada = null;
     let avisoIDBMostrado = false;
+    let medioRevelacionActual = null;
+    let medioPausadoPorJuego = false;
+    let tokenMedioRevelacion = 0;
 
     // Temporizador del auto-giro, con pausa por tiempo restante.
     let autoTimeout = null;
@@ -158,6 +161,7 @@
         tituloRevelacion: document.getElementById('tituloRevelacion'),
         mediaGrande: document.getElementById('mediaGrande'),
         notaRevelacion: document.getElementById('notaRevelacion'),
+        btnRepetirRevelacion: document.getElementById('btnRepetirRevelacion'),
         btnListoRevelacion: document.getElementById('btnListoRevelacion'),
         modalConfirmacion: document.getElementById('modalConfirmacion'),
         confirmTitulo: document.getElementById('confirmTitulo'),
@@ -869,6 +873,37 @@
         });
     }
 
+    function obtenerDuracionMedioBlob(blob, tipoMedia) {
+        return new Promise((resolve, reject) => {
+            const url = URL.createObjectURL(blob);
+            const medio = document.createElement(tipoMedia === 'video' ? 'video' : 'audio');
+            medio.preload = 'metadata';
+            let terminado = false;
+
+            function limpiar() {
+                URL.revokeObjectURL(url);
+                medio.removeAttribute('src');
+                try { medio.load(); } catch (error) { /* noop */ }
+            }
+            function fallar() {
+                if (terminado) return;
+                terminado = true;
+                limpiar();
+                reject(new Error('No se pudo leer la duración del medio.'));
+            }
+
+            medio.addEventListener('error', fallar);
+            medio.addEventListener('loadedmetadata', () => {
+                if (terminado) return;
+                terminado = true;
+                const duracion = isFinite(medio.duration) ? medio.duration : 0;
+                limpiar();
+                resolve(duracion);
+            });
+            medio.src = url;
+        });
+    }
+
     function generarMiniaturaAudioBlob(tamano) {
         tamano = tamano || 160;
         const canvas = document.createElement('canvas');
@@ -992,6 +1027,137 @@
         renderizarControlesSetup();
     }
 
+    function leerSegundosRecorte(valor, permitirVacio) {
+        const texto = String(valor == null ? '' : valor).trim().replace(',', '.');
+        if (permitirVacio && texto === '') return null;
+        const numero = parseFloat(texto);
+        return isFinite(numero) ? numero : NaN;
+    }
+
+    function pintarValoresRecorte(item, entradaInicio, entradaFin) {
+        entradaInicio.value = String(typeof item.inicio === 'number' ? item.inicio : 0);
+        entradaFin.value = typeof item.fin === 'number' ? String(item.fin) : '';
+    }
+
+    function validarRecorteConDuracion(inicio, fin, duracion) {
+        if (!isFinite(inicio) || inicio < 0) return false;
+        if (!isFinite(duracion) || duracion <= 0 || inicio >= duracion) return false;
+        if (fin === null) return true;
+        if (!isFinite(fin)) return false;
+        return inicio < fin && fin <= duracion + 0.05;
+    }
+
+    const duracionesMediosCache = Object.create(null);
+    const duracionesMediosPendientes = Object.create(null);
+
+    function obtenerDuracionMedioItem(item) {
+        const clave = String(item.media) + '|' + item.tipoMedia;
+        if (isFinite(duracionesMediosCache[clave])) return Promise.resolve(duracionesMediosCache[clave]);
+        if (duracionesMediosPendientes[clave]) return duracionesMediosPendientes[clave];
+
+        const promesa = packsDB.obtenerMedio(item.media).then((blob) => {
+            if (!blob) throw new Error('Medio no encontrado.');
+            return obtenerDuracionMedioBlob(blob, item.tipoMedia);
+        }).then((duracion) => {
+            duracionesMediosCache[clave] = duracion;
+            delete duracionesMediosPendientes[clave];
+            return duracion;
+        }).catch((error) => {
+            delete duracionesMediosPendientes[clave];
+            throw error;
+        });
+        duracionesMediosPendientes[clave] = promesa;
+        return promesa;
+    }
+
+    function guardarRecorteItem(item, entradaInicio, entradaFin) {
+        const inicio = leerSegundosRecorte(entradaInicio.value, false);
+        const fin = leerSegundosRecorte(entradaFin.value, true);
+        obtenerDuracionMedioItem(item).then((duracion) => {
+            if (!validarRecorteConDuracion(inicio, fin, duracion)) {
+                pintarValoresRecorte(item, entradaInicio, entradaFin);
+                mostrarToast('El recorte debe cumplir: inicio < fin ≤ duración.', 3600);
+                return;
+            }
+            item.inicio = Math.max(0, inicio);
+            item.fin = fin === null ? null : fin;
+            pintarValoresRecorte(item, entradaInicio, entradaFin);
+            guardarPackEditando();
+            mostrarToast('Recorte guardado.', 1500);
+        }).catch(() => {
+            pintarValoresRecorte(item, entradaInicio, entradaFin);
+            mostrarToast('No se pudo validar la duración del medio.', 3200);
+        });
+    }
+
+    function probarRecorteItem(item, fila) {
+        const anterior = fila.querySelector('.prueba-recorte');
+        if (anterior) anterior.remove();
+
+        obtenerUrlMedio(item.media, 'editor').then((url) => {
+            if (!url || !fila.isConnected) return;
+            const contenedor = document.createElement('div');
+            contenedor.className = 'prueba-recorte';
+            const medio = document.createElement(item.tipoMedia === 'video' ? 'video' : 'audio');
+            medio.controls = true;
+            medio.volume = obtenerVolumen() / 100;
+            medio.src = url;
+            contenedor.appendChild(medio);
+            fila.appendChild(contenedor);
+
+            const inicio = typeof item.inicio === 'number' ? item.inicio : 0;
+            const fin = typeof item.fin === 'number' ? item.fin : null;
+            medio.addEventListener('loadedmetadata', () => {
+                medio.currentTime = Math.min(inicio, Math.max(0, (medio.duration || inicio) - 0.05));
+                medio.play().catch(() => null);
+            });
+            medio.addEventListener('timeupdate', () => {
+                if (fin !== null && medio.currentTime >= fin) {
+                    medio.pause();
+                }
+            });
+        }).catch(() => mostrarToast('No se pudo preparar la prueba de recorte.', 2800));
+    }
+
+    function crearControlesRecorte(item, indice, fila) {
+        const contenedor = document.createElement('div');
+        contenedor.className = 'recorte-item';
+
+        const etiquetaInicio = document.createElement('label');
+        etiquetaInicio.textContent = 'Desde (s)';
+        const entradaInicio = document.createElement('input');
+        entradaInicio.type = 'number';
+        entradaInicio.min = '0';
+        entradaInicio.step = '0.1';
+        entradaInicio.setAttribute('aria-label', 'Inicio del recorte del ítem ' + (indice + 1));
+        etiquetaInicio.appendChild(entradaInicio);
+
+        const etiquetaFin = document.createElement('label');
+        etiquetaFin.textContent = 'Hasta (s)';
+        const entradaFin = document.createElement('input');
+        entradaFin.type = 'number';
+        entradaFin.min = '0';
+        entradaFin.step = '0.1';
+        entradaFin.placeholder = 'final';
+        entradaFin.setAttribute('aria-label', 'Fin del recorte del ítem ' + (indice + 1));
+        etiquetaFin.appendChild(entradaFin);
+        pintarValoresRecorte(item, entradaInicio, entradaFin);
+
+        entradaInicio.addEventListener('change', () => guardarRecorteItem(item, entradaInicio, entradaFin));
+        entradaFin.addEventListener('change', () => guardarRecorteItem(item, entradaInicio, entradaFin));
+
+        const probar = document.createElement('button');
+        probar.type = 'button';
+        probar.textContent = '▶ Probar recorte';
+        probar.setAttribute('aria-label', 'Probar recorte del ítem ' + (indice + 1));
+        probar.addEventListener('click', () => probarRecorteItem(item, fila));
+
+        contenedor.appendChild(etiquetaInicio);
+        contenedor.appendChild(etiquetaFin);
+        contenedor.appendChild(probar);
+        return contenedor;
+    }
+
     function renderizarEditor() {
         if (!packEditando) return;
         liberarUrlsGrupo('editor');
@@ -1056,6 +1222,9 @@
             fila.appendChild(entradaTitulo);
             fila.appendChild(tipo);
             fila.appendChild(acciones);
+            if (item.tipoMedia === 'audio' || item.tipoMedia === 'video') {
+                fila.appendChild(crearControlesRecorte(item, indice, fila));
+            }
             dom.listaItemsEditor.appendChild(fila);
         });
     }
@@ -1532,6 +1701,136 @@
         }
     }
 
+    function esMedioReproducible(item) {
+        return !!(item && item.esPropio && item.mediaId && (item.tipoMedia === 'video' || item.tipoMedia === 'audio'));
+    }
+
+    function calcularRecorteReproduccion(item, duracion) {
+        let inicio = typeof item.inicio === 'number' && isFinite(item.inicio) ? Math.max(0, item.inicio) : 0;
+        if (isFinite(duracion) && duracion > 0) inicio = Math.min(inicio, Math.max(0, duracion - 0.05));
+        let fin = typeof item.fin === 'number' && isFinite(item.fin) ? item.fin : null;
+        if (fin !== null && (fin <= inicio || (isFinite(duracion) && fin > duracion + 0.05))) fin = null;
+        if (fin !== null && isFinite(duracion)) fin = Math.min(fin, duracion);
+        return { inicio: inicio, fin: fin };
+    }
+
+    function detenerMedioRevelacion() {
+        tokenMedioRevelacion++;
+        medioPausadoPorJuego = false;
+        if (!medioRevelacionActual) return;
+        medioRevelacionActual.pause();
+        medioRevelacionActual.removeAttribute('src');
+        medioRevelacionActual.load();
+        medioRevelacionActual = null;
+    }
+
+    function intentarReproducirMedio(medio, botonSonido) {
+        medio.volume = obtenerVolumen() / 100;
+        let reproduccion;
+        try {
+            reproduccion = medio.play();
+        } catch (error) {
+            reproduccion = null;
+        }
+
+        if (!reproduccion || typeof reproduccion.catch !== 'function') return;
+        reproduccion.catch(() => {
+            medio.muted = true;
+            botonSonido.style.display = 'block';
+            medio.play().catch(() => null);
+        });
+    }
+
+    function prepararMedioRevelacion(item) {
+        dom.mediaGrande.textContent = '';
+        dom.mediaGrande.classList.add('con-imagen');
+        dom.mediaGrande.style.background = '';
+
+        const cargando = document.createElement('span');
+        cargando.className = 'cargando-media';
+        cargando.textContent = 'Cargando medio…';
+        dom.mediaGrande.appendChild(cargando);
+
+        const token = tokenMedioRevelacion;
+        obtenerUrlMedio(item.mediaId, 'revelacion').then((url) => {
+            if (!url || token !== tokenMedioRevelacion || estado !== 'revelando' || itemGanador !== item) return;
+            dom.mediaGrande.textContent = '';
+
+            const medio = document.createElement(item.tipoMedia === 'video' ? 'video' : 'audio');
+            medio.controls = true;
+            medio.preload = 'auto';
+            medio.volume = obtenerVolumen() / 100;
+            if (item.tipoMedia === 'video') {
+                medio.className = 'video-revelado';
+                medio.playsInline = true;
+                dom.mediaGrande.appendChild(medio);
+            } else {
+                medio.className = 'audio-revelado';
+                const contenedorAudio = document.createElement('div');
+                contenedorAudio.className = 'media-audio-grande';
+                if (item.imagen) {
+                    const portada = document.createElement('img');
+                    portada.className = 'portada-audio-grande';
+                    portada.alt = 'Portada de ' + item.etiqueta;
+                    portada.src = item.imagen;
+                    contenedorAudio.appendChild(portada);
+                }
+                contenedorAudio.appendChild(medio);
+                dom.mediaGrande.appendChild(contenedorAudio);
+            }
+
+            const botonSonido = document.createElement('button');
+            botonSonido.type = 'button';
+            botonSonido.className = 'btn-activar-sonido';
+            botonSonido.textContent = '🔊 Activar sonido';
+            botonSonido.style.display = 'none';
+            botonSonido.addEventListener('click', () => {
+                medio.muted = false;
+                medio.volume = obtenerVolumen() / 100;
+                botonSonido.style.display = 'none';
+                medio.play().catch(() => null);
+            });
+            dom.mediaGrande.appendChild(botonSonido);
+
+            medioRevelacionActual = medio;
+            medio.addEventListener('loadedmetadata', () => {
+                if (token !== tokenMedioRevelacion || medioRevelacionActual !== medio) return;
+                const recorte = calcularRecorteReproduccion(item, medio.duration);
+                medio.currentTime = recorte.inicio;
+                if (!pausado) intentarReproducirMedio(medio, botonSonido);
+            });
+            medio.addEventListener('timeupdate', () => {
+                if (token !== tokenMedioRevelacion || medioRevelacionActual !== medio) return;
+                const recorte = calcularRecorteReproduccion(item, medio.duration);
+                if (recorte.fin !== null && medio.currentTime >= recorte.fin) {
+                    cerrarRevelacion();
+                }
+            });
+            medio.addEventListener('ended', () => {
+                if (token === tokenMedioRevelacion && medioRevelacionActual === medio) cerrarRevelacion();
+            });
+            medio.addEventListener('error', () => {
+                if (token === tokenMedioRevelacion && estado === 'revelando' && itemGanador === item) {
+                    pintarTextoRevelacion(item);
+                    iniciarTemporizadorExhibicion();
+                }
+            });
+            medio.src = url;
+        }).catch(() => {
+            if (token === tokenMedioRevelacion && estado === 'revelando' && itemGanador === item) {
+                pintarTextoRevelacion(item);
+                iniciarTemporizadorExhibicion();
+            }
+        });
+    }
+
+    function repetirMedioRevelacion() {
+        if (!medioRevelacionActual || !itemGanador) return;
+        const recorte = calcularRecorteReproduccion(itemGanador, medioRevelacionActual.duration);
+        medioRevelacionActual.currentTime = recorte.inicio;
+        medioRevelacionActual.play().catch(() => null);
+    }
+
     function mostrarRevelacion() {
         itemGanador = itemsRuleta[indiceGanador];
         if (!itemGanador) {
@@ -1540,21 +1839,27 @@
             return;
         }
 
+        detenerMedioRevelacion();
         liberarUrlsGrupo('revelacion');
         estado = 'revelando';
         const orden = historial.length + 1;
-        const tieneImagen = itemGanador.tipoMedia === 'imagen' && !!itemGanador.imagen;
+        const esMedio = esMedioReproducible(itemGanador);
+        const tieneImagen = !esMedio && itemGanador.tipoMedia === 'imagen' && !!itemGanador.imagen;
         dom.numeroSalida.textContent = 'Salida #' + orden;
-        dom.tituloRevelacion.textContent = tieneImagen ? itemGanador.etiqueta : packSeleccionado.icono + ' ' + packSeleccionado.nombre;
+        dom.tituloRevelacion.textContent = (tieneImagen || esMedio) ? itemGanador.etiqueta : packSeleccionado.icono + ' ' + packSeleccionado.nombre;
+        dom.btnRepetirRevelacion.style.display = esMedio ? 'inline-block' : 'none';
 
-        if (tieneImagen) {
+        if (esMedio) {
+            prepararMedioRevelacion(itemGanador);
+            dom.notaRevelacion.textContent = 'La revelación terminará sola al finalizar el medio o al llegar al fin del recorte.';
+        } else if (tieneImagen) {
             pintarImagenRevelacion(itemGanador);
         } else {
             pintarTextoRevelacion(itemGanador);
         }
 
         mostrarModal(dom.modalRevelacion);
-        iniciarTemporizadorExhibicion();
+        if (!esMedio) iniciarTemporizadorExhibicion();
         actualizarEstadoUI();
     }
 
@@ -1562,6 +1867,7 @@
         if (estado !== 'revelando' || !itemGanador) return;
 
         limpiarTemporizadorExhibicion();
+        detenerMedioRevelacion();
         cerrarModal(dom.modalRevelacion);
         liberarUrlsGrupo('revelacion');
 
@@ -1602,9 +1908,17 @@
         if (pausado) {
             pausarCuentaAuto();
             pausarTemporizadorExhibicion();
+            if (estado === 'revelando' && medioRevelacionActual && !medioRevelacionActual.paused) {
+                medioRevelacionActual.pause();
+                medioPausadoPorJuego = true;
+            }
         } else {
             if (estado === 'espera' && autoRestanteMs > 0) activarCuentaAuto();
             if (estado === 'revelando' && exhibicionRestanteMs > 0) activarTemporizadorExhibicion();
+            if (estado === 'revelando' && medioRevelacionActual && medioPausadoPorJuego) {
+                medioRevelacionActual.play().catch(() => null);
+                medioPausadoPorJuego = false;
+            }
         }
 
         actualizarEstadoUI();
@@ -1655,6 +1969,7 @@
             idPartida++;
             cancelarCuentaAuto(false);
             limpiarTemporizadorExhibicion();
+            detenerMedioRevelacion();
             cerrarModal(dom.modalRevelacion);
             cerrarModal(dom.modalFin);
             liberarUrlsGrupo('setup');
@@ -1701,6 +2016,7 @@
             idPartida++;
             cancelarCuentaAuto(false);
             limpiarTemporizadorExhibicion();
+            detenerMedioRevelacion();
             cerrarModal(dom.modalRevelacion);
             cerrarModal(dom.modalFin);
             liberarUrlsGrupo('revelacion');
@@ -1730,6 +2046,7 @@
         idPartida++;
         cancelarCuentaAuto(false);
         limpiarTemporizadorExhibicion();
+        detenerMedioRevelacion();
         cerrarModal(dom.modalRevelacion);
         cerrarModal(dom.modalFin);
         liberarUrlsGrupo('revelacion');
@@ -1805,6 +2122,7 @@
         });
 
         dom.btnGirar.addEventListener('click', girarRuleta);
+        dom.btnRepetirRevelacion.addEventListener('click', repetirMedioRevelacion);
         dom.btnListoRevelacion.addEventListener('click', cerrarRevelacion);
         dom.btnReiniciarFin.addEventListener('click', reiniciarPartida);
 
