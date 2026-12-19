@@ -371,9 +371,10 @@ desde `dificultadInicial`, hasta `dificil`.
 
 ## 8. Juego: Bingo (`src/frontend/Juegos/Bingo/`)
 
-Ruleta de contenido implementada en las **etapas 1, 2 y 3** del plan de Bingo. Es un
+Ruleta de contenido implementada en las **etapas 1 a 6** del plan de Bingo. Es un
 juego independiente: no lee salas, no usa jugadores del hub y no modifica `puntajeGlobal`.
-Todavía no incluye packs personalizados, video/audio ni IndexedDB.
+Incluye packs prearmados, packs personalizados con IndexedDB, imágenes, video, audio,
+recortes de reproducción y exportación/importación de packs.
 
 ### 8.1 Packs y setup
 - **Números**: genera ítems del 1 a N. Cantidad ajustable entre 10 y 99; default 90.
@@ -382,18 +383,27 @@ Todavía no incluye packs personalizados, video/audio ni IndexedDB.
   `assets/emojis/<codepoint>.png`.
 - **Animales**: 50 ítems prearmados con nombre visible e imagen en
   `assets/animales/<slug>.jpg`.
-- Cada ítem tiene `{ id, etiqueta, color }`; los ítems de Emojis/Animales agregan
+- Los packs base son de solo lectura, pero pueden **duplicarse** como packs propios;
+  al duplicarlos sus imágenes se copian a IndexedDB mediante `fetch(...).blob()`.
+- Hay plantillas vacías **Memes** 😂, **Canciones** 🎵, **Escenas** 🎬 y **＋ Crear pack**.
+  Al elegir una se crea un pack propio y se abre el editor.
+- Los packs propios aparecen como tarjetas con conteo de ítems y acciones **Editar**,
+  **Duplicar**, **Exportar** y **Borrar** (borrado con confirmación). Además hay un botón
+  **⬆ Importar pack** para archivos `.json` exportados.
+- Cada ítem base tiene `{ id, etiqueta, color }`; los ítems con imagen agregan
   `{ imagen, tipoMedia: 'imagen' }`. Los colores rotan una paleta fija de 8.
-- Memes y Canciones aparecen como tarjetas deshabilitadas con "Próximamente".
 - El setup permite configurar cantidad (slider + número sincronizados), eliminación,
   giro automático, segundos de auto-giro (3–120) y tiempo de exhibición (2–60).
-- En Emojis/Animales la cantidad es ajustable entre 5 y 50 (default 50) y hay dos modos:
+- En Emojis/Animales la cantidad es ajustable entre 5 y 50 (default 50). En packs propios
+  el mínimo es 2 y el máximo/default es la cantidad real de ítems del pack.
+- Los packs seleccionables tienen dos modos:
   - **Al azar** (default): al armar la partida se toman N ítems sin repetición mediante
     mezcla Fisher–Yates con `crypto.getRandomValues` y rechazo contra sesgo de módulo.
   - **Elegir cuáles**: grilla de miniaturas con nombre y checkbox, botones **Todos** /
     **Ninguno** y contador "X seleccionados". La cantidad jugada es la cantidad marcada;
-    el slider se oculta. Con menos de 5 seleccionados, **Ir a la Ruleta** queda
+    el slider se oculta. Con menos ítems que el mínimo del pack, **Ir a la Ruleta** queda
     deshabilitado y se muestra un aviso.
+- Un pack propio necesita al menos 2 ítems para poder jugar.
 - Si una imagen no existe, no cargó o falla, la ruleta, la grilla, la revelación y el
   historial usan la etiqueta de texto como fallback; el juego no se interrumpe.
 
@@ -416,31 +426,122 @@ Bingo usa la clave `arcade_bingo_config` con esta forma:
 La lectura usa `try/catch`; si falta o está corrupta se aplican valores por defecto y se
 limitan los rangos numéricos. Los ids de `seleccion` que no existen en el pack se descartan,
 se eliminan duplicados y los modos desconocidos vuelven a `'azar'`; las configuraciones
-anteriores sin `modosSeleccion`/`seleccion` siguen siendo válidas.
+anteriores sin `modosSeleccion`/`seleccion` siguen siendo válidas. Los packs propios agregan
+entradas dinámicas en `cantidades`, `modosSeleccion` y `seleccion` usando el id de cada pack.
+Si el `packId` guardado ya no existe (por ejemplo, porque el pack fue borrado), la
+configuración vuelve automáticamente a `'numeros'`.
 
-### 8.3 Estados y sorteo
+### 8.3 Packs propios: IndexedDB y editor
+`packs.js` encapsula IndexedDB con Promesas en la base **`arcade_bingo`**, versión 1:
+
+| Store | keyPath | Contenido |
+|---|---|---|
+| `packs` | `id` | Metadatos del pack y lista de ítems |
+| `medios` | `id` | `{ id, blob, tipo, tamano, creado }` para archivos y miniaturas |
+
+La API expuesta es `listarPacks`, `obtenerPack`, `guardarPack`, `borrarPack`,
+`guardarMedio(blob)`, `obtenerMedio(id)` y `borrarMedio(id)`. Al borrar un pack también
+se borran los medios referenciados por sus ítems. Si IndexedDB no está disponible o la
+cuota falla, se muestra un toast y los packs base siguen funcionando.
+
+Modelo de pack propio:
+
+```js
+{
+  id, nombre, icono,
+  tipo: 'medios',
+  plantilla: 'memes' | 'canciones' | 'escenas' | null,
+  items: [{
+    id, titulo,
+    miniatura,   // id de medio con imagen JPEG/WebP generada o portada
+    media,       // id de medio con el archivo original
+    tipoMedia: 'imagen' | 'video' | 'audio',
+    inicio: 0,
+    fin: null
+  }],
+  creado, actualizado
+}
+```
+
+El editor (`#pantallaEditor`) permite:
+- editar nombre e ícono/emoji del pack;
+- arrastrar y soltar archivos o elegirlos con `<input type="file" multiple>`;
+- aceptar `image/*`, `video/*` y `audio/*` no vacíos de hasta 200 MB por archivo;
+- editar títulos (por defecto, nombre de archivo sin extensión), mover arriba/abajo y
+  borrar ítems;
+- generar miniaturas de ~160 px: reducción para imágenes, frame al segundo 1 (o 10% si
+  el video es más corto) para videos, y portada o ícono 🎵 generado en canvas para audios;
+- elegir una portada de imagen para audios;
+- configurar **Desde (s)** / **Hasta (s)** en audio y video, validando
+  `inicio < fin <= duración`, y probar el recorte en el editor.
+
+Los ObjectURL se agrupan por contexto (`setup`, `editor`, `juego`, `revelacion`) y se
+revocan al salir de cada contexto para no filtrar memoria ni romper imágenes visibles.
+
+### 8.4 Exportación e importación de packs
+La acción **Exportar** crea un único `.json` descargado con un `<a download>` generado
+dinámicamente. El formato es:
+
+```js
+{
+  formato: 'arcade-bingo-pack',
+  version: 1,
+  pack: { /* metadatos e ítems serializados */ },
+  medios: {
+    '<id-medio>': { tipo: '<MIME>', dataBase64: '<contenido>' }
+  }
+}
+```
+
+La exportación lee los medios secuencialmente para evitar picos innecesarios de memoria.
+La importación:
+- acepta archivos JSON de hasta 300 MB;
+- exige `formato` y `version` correctos;
+- valida estructura, textos, recortes, referencias y que no se reutilicen medios entre
+  ítems distintos;
+- valida tipos MIME permitidos (`image/*`, `video/*`, `audio/*`), que el medio principal
+  coincida con `tipoMedia` y que cada miniatura sea imagen;
+- valida que cada medio decodificado no esté vacío ni supere 200 MB;
+- regenera ids de pack, ítems y medios para no pisar packs existentes;
+- muestra errores con toast y limpia medios parcialmente guardados si la importación falla.
+
+Los datos importados se insertan en DOM con `textContent`/propiedades, sin `eval` ni
+`innerHTML`.
+
+### 8.5 Estados y sorteo
 Estados: `'espera'`, `'girando'`, `'revelando'` y `'fin'`, más la bandera `pausado`.
 El botón **Girar** solo está habilitado en `'espera'`, sin pausa y con ítems disponibles.
 
-Al armar la partida, Números y Letras se generan por código; Emojis/Animales usan la muestra
+Al armar la partida, Números y Letras se generan por código; los demás packs usan la muestra
 al azar o los ids marcados en modo manual. El ganador se elige antes de animar con
 `crypto.getRandomValues` usando rechazo para evitar sesgo de módulo. `ruleta.js` solo dibuja
 y anima el canvas; no contiene lógica de juego. Las etiquetas de texto se dibujan radialmente
-con el extremo exterior pegado al aro. Las imágenes se precargan con `new Image()`, se cachean
-por ruta y se dibujan como miniaturas circulares cerca del aro cuando terminan de cargar; si
-fallan, se mantiene la etiqueta de texto.
+con el extremo exterior pegado al aro. Las imágenes se precargan con `new Image()` y se dibujan
+como miniaturas circulares cerca del aro cuando terminan de cargar; en packs base se cachean por
+ruta y en packs propios usan ObjectURL de sus miniaturas en IndexedDB. Si fallan, se mantiene
+la etiqueta de texto.
 
 Durante el giro emite ticks por cada borde de segmento cruzado, con Web Audio y volumen de
 `arcade_config.volumen` (default 50 si falta o es inválido).
 
-### 8.4 Revelación, eliminación e historial
-Al terminar el giro se abre un modal con el texto `Salida #N`. Si el ítem tiene imagen,
-esta se muestra grande dentro de `.media-grande` con `object-fit: contain` sobre fondo
-oscuro y el nombre del ítem queda como título grande; si no tiene imagen (o la imagen
-falla), se usa la etiqueta en tipografía gigante como antes. Se cierra con
-**✔ Listo, seguir** o automáticamente tras `segundosExhibicion`.
+### 8.6 Revelación, medios, eliminación e historial
+Al terminar el giro se abre un modal con el texto `Salida #N` y el ítem revelado coincide
+con el segmento calculado por `indiceBajoPuntero()` de la ruleta.
 
-Al cerrar:
+- **Texto/imagen**: la imagen se muestra grande dentro de `.media-grande` con
+  `object-fit: contain`; si no hay imagen o falla, se usa la etiqueta en tipografía
+  gigante. La revelación se cierra con **✔ Listo, seguir** o automáticamente tras
+  `segundosExhibicion`.
+- **Video**: usa `<video controls>`, intenta autoplay y respeta el recorte. Si el
+  navegador bloquea autoplay con sonido, reintenta muteado y muestra **🔊 Activar sonido**.
+- **Audio**: muestra la portada grande y un `<audio controls>` con autoplay.
+- En audio/video no corre el temporizador de exhibición: la revelación termina en `ended`
+  o al alcanzar `fin` mediante `timeupdate`. Empieza en `inicio` y los valores `inicio` /
+  `fin` se interpretan en segundos.
+- Los medios usan volumen `arcade_config.volumen / 100`. **↺ Repetir** vuelve al inicio
+  del recorte; **✔ Listo, seguir** corta la reproducción y continúa el flujo.
+
+Al cerrar la revelación:
 - en modo **con eliminación**, el ítem se quita de la ruleta y esta se redibuja;
 - en modo **normal**, el ítem queda disponible y puede repetirse;
 - el ítem se agrega al historial (más reciente arriba) con número de orden; los ítems con
@@ -448,12 +549,16 @@ Al cerrar:
 - se actualizan el contador "quedan en la ruleta" y el badge `<Pack> · X / Y`;
 - si no quedan ítems, el estado pasa a `'fin'` y se muestra "¡Salieron todos!".
 
-### 8.5 Auto-giro, pausa y controles
+Los medios se pausan/detienen y los ObjectURL de revelación se revocan al cerrar, reiniciar
+o volver al setup. Si la carga o reproducción del medio falla, la revelación vuelve al texto
+del ítem y usa el temporizador normal de exhibición para no bloquear la partida.
+
+### 8.7 Auto-giro, pausa y controles
 - Si `auto` está activo, al volver a `'espera'` se muestra "Auto-giro en N s" y gira solo
   al llegar a 0.
-- La pausa detiene la cuenta regresiva del auto-giro y el temporizador de exhibición; al
-  reanudar continúan desde el tiempo restante. Si se pausa durante el giro, el efecto se
-  aplica al terminar la animación.
+- La pausa detiene la cuenta regresiva del auto-giro, el temporizador de exhibición y el
+  medio visible; al reanudar continúan desde el tiempo/posición restante. Si se pausa
+  durante el giro, el efecto se aplica al terminar la animación.
 - Los botones laterales **Modo** y **Giro automático** alternan la configuración en
   cualquier momento, la persisten y actualizan la UI. Desactivar auto cancela la cuenta en curso.
 - **Reiniciar** pide confirmación, restaura los ítems según el modo del pack, vacía el
@@ -461,7 +566,21 @@ Al cerrar:
   **Elegir cuáles** se conservan exactamente los ids marcados.
 - **⚙️ Configuración** pide confirmación y vuelve al setup descartando la partida actual.
 - Barra espaciadora o Enter giran si el estado lo permite, ignorando el atajo cuando el
-  foco está en un input o control interactivo.
+  foco está en un input, textarea, select o contenido editable.
+
+### 8.8 Modo oscuro, estados vacíos y accesibilidad
+- Las pantallas de setup, editor, tarjetas de packs, modales y revelación de medios usan
+  variables CSS y conservan contraste con `body.dark-mode`.
+- Los packs sin ítems muestran el estado vacío "Este pack no tiene ítems: agregá archivos";
+  al agregar el primero se actualiza la lista sin recargar.
+- Los controles importantes tienen `label`, `aria-label` o `aria-pressed` según corresponda;
+  el contenedor de toasts usa `aria-live="polite"` y los modales principales usan
+  `role="dialog"`/`aria-modal`.
+- Al abrir un modal se enfoca su acción principal o primer control; al cerrarlo se intenta
+  devolver el foco al control origen. Si ese control quedó deshabilitado o fuera del DOM,
+  la revelación usa **Girar** como destino de respaldo.
+- Escape cierra el modal de confirmación. No cierra los modales de juego (revelación/fin),
+  para evitar perder o cortar accidentalmente el flujo de una salida.
 
 ---
 
@@ -629,6 +748,16 @@ Bingo es independiente y no exige sala activa.
   imágenes en `assets/`, fallback textual, cantidad 5–50, selección Al azar / Elegir cuáles,
   persistencia de `modosSeleccion` y `seleccion`, revelación con imagen grande e historial
   con miniaturas.
+- **Implementada etapa 4**: IndexedDB `arcade_bingo` con stores `packs` y `medios`,
+  plantillas Memes/Canciones/Escenas, creación de packs propios, editor con drag & drop,
+  miniaturas, portadas de audio, duplicación de packs propios y base, y validación del
+  `packId` persistido.
+- **Implementada etapa 5**: reproducción de video/audio en la revelación con autoplay,
+  fallback muteado, controles, volumen global, pausa/reanudación, repetición, cierre por
+  `ended`/`fin` y recortes `inicio`/`fin` editables y comprobables.
+- **Implementada etapa 6**: exportación/importación `.json` de packs con validación MIME,
+  estructura y recortes, regeneración de ids, modo oscuro revisado, estados vacíos, foco
+  básico en modales, `aria-live` en toasts y Escape para confirmaciones.
 
 ### Letrado
 - **Bug fix A**: la categoría no aparecía al comenzar la ronda porque `estadoJuegoDOM`

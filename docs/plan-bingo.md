@@ -158,19 +158,20 @@ Pausa disponible en cualquier estado (detiene cuenta regresiva y medio).
 2. ✅ **Implementada** — Eliminación / modo normal, historial, modo automático, pausa, fin.
 3. ✅ **Implementada** — Packs prearmados **Emojis** y **Animales** (assets + créditos)
    y selector de cantidad / elegir cuáles.
-4. IndexedDB + editor de packs con imágenes (miniaturas) + plantillas Memes,
-   Canciones, Escenas.
-5. Video y audio: reproducción, fin automático, recorte inicio/fin.
-6. Exportar/Importar packs, modo oscuro, pulido, actualizar `specs-inicial.md`.
+4. ✅ **Implementada** — IndexedDB + editor de packs con imágenes (miniaturas) +
+   plantillas Memes, Canciones, Escenas.
+5. ✅ **Implementada** — Video y audio: reproducción, fin automático, recorte inicio/fin.
+6. ✅ **Implementada** — Exportar/Importar packs, modo oscuro, pulido, actualizar
+   `specs-inicial.md`.
 
 ## 8. Decisiones pendientes del responsable
 
-1. **Canciones**: ¿archivos locales (mp3) solamente, o también links de YouTube
-   (embed; requiere internet y no permite miniatura propia offline)?
-2. **¿Cartones de bingo?** ¿Se generan cartones (imprimibles o en pantalla) con los
-   ítems del pack, o solo es la ruleta y los cartones son externos?
-3. **¿Puntaje / jugadores de la sala?** ¿Se integra con salas y puntajes (ej. +puntos a
-   quien canta bingo) o es independiente como Juego5?
+1. **Canciones**: implementado solamente con archivos locales de audio. YouTube queda
+   pendiente de decisión (embed; requiere internet y no permite miniatura propia offline).
+2. **¿Cartones de bingo?** Pendiente: ¿se generan cartones (imprimibles o en pantalla)
+   con los ítems del pack, o solo es la ruleta y los cartones son externos?
+3. **¿Puntaje / jugadores de la sala?** Pendiente: ¿se integra con salas y puntajes
+   (ej. +puntos a quien canta bingo) o es independiente como Juego5?
 4. **Muchos ítems**: ¿cómo mostrar la ruleta con 50–90 ítems? (solo colores + carrusel,
    o límite de ítems visibles).
 5. ~~Packs incluidos~~ → **Decidido**: vienen Números, Letras, Emojis (50) y Animales
