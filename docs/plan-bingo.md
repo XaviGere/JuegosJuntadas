@@ -156,8 +156,8 @@ Pausa disponible en cualquier estado (detiene cuenta regresiva y medio).
 
 1. ✅ **Implementada** — Esqueleto `Bingo/` + tarjeta en el hub + ruleta con Números y Letras (sin medios).
 2. ✅ **Implementada** — Eliminación / modo normal, historial, modo automático, pausa, fin.
-3. Packs prearmados **Emojis** y **Animales** (assets + créditos) y selector de
-   cantidad / elegir cuáles.
+3. ✅ **Implementada** — Packs prearmados **Emojis** y **Animales** (assets + créditos)
+   y selector de cantidad / elegir cuáles.
 4. IndexedDB + editor de packs con imágenes (miniaturas) + plantillas Memes,
    Canciones, Escenas.
 5. Video y audio: reproducción, fin automático, recorte inicio/fin.

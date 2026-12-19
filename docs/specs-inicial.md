@@ -371,18 +371,31 @@ desde `dificultadInicial`, hasta `dificil`.
 
 ## 8. Juego: Bingo (`src/frontend/Juegos/Bingo/`)
 
-Ruleta de contenido implementada en las **etapas 1 y 2** del plan de Bingo. Es un juego
-independiente: no lee salas, no usa jugadores del hub y no modifica `puntajeGlobal`.
-Todavía no incluye medios, packs personalizados ni IndexedDB.
+Ruleta de contenido implementada en las **etapas 1, 2 y 3** del plan de Bingo. Es un
+juego independiente: no lee salas, no usa jugadores del hub y no modifica `puntajeGlobal`.
+Todavía no incluye packs personalizados, video/audio ni IndexedDB.
 
 ### 8.1 Packs y setup
 - **Números**: genera ítems del 1 a N. Cantidad ajustable entre 10 y 99; default 90.
 - **Letras**: genera A–Z (26 letras, sin Ñ), sin cantidad ajustable.
-- Cada ítem tiene `{ id, etiqueta, color }`; los colores rotan una paleta fija de 8.
-- Emojis, Animales, Memes y Canciones aparecen como tarjetas deshabilitadas con
-  "Próximamente".
+- **Emojis**: 50 ítems prearmados con nombre visible e imagen en
+  `assets/emojis/<codepoint>.png`.
+- **Animales**: 50 ítems prearmados con nombre visible e imagen en
+  `assets/animales/<slug>.jpg`.
+- Cada ítem tiene `{ id, etiqueta, color }`; los ítems de Emojis/Animales agregan
+  `{ imagen, tipoMedia: 'imagen' }`. Los colores rotan una paleta fija de 8.
+- Memes y Canciones aparecen como tarjetas deshabilitadas con "Próximamente".
 - El setup permite configurar cantidad (slider + número sincronizados), eliminación,
   giro automático, segundos de auto-giro (3–120) y tiempo de exhibición (2–60).
+- En Emojis/Animales la cantidad es ajustable entre 5 y 50 (default 50) y hay dos modos:
+  - **Al azar** (default): al armar la partida se toman N ítems sin repetición mediante
+    mezcla Fisher–Yates con `crypto.getRandomValues` y rechazo contra sesgo de módulo.
+  - **Elegir cuáles**: grilla de miniaturas con nombre y checkbox, botones **Todos** /
+    **Ninguno** y contador "X seleccionados". La cantidad jugada es la cantidad marcada;
+    el slider se oculta. Con menos de 5 seleccionados, **Ir a la Ruleta** queda
+    deshabilitado y se muestra un aviso.
+- Si una imagen no existe, no cargó o falla, la ruleta, la grilla, la revelación y el
+  historial usan la etiqueta de texto como fallback; el juego no se interrumpe.
 
 ### 8.2 Configuración persistida
 Bingo usa la clave `arcade_bingo_config` con esta forma:
@@ -390,7 +403,9 @@ Bingo usa la clave `arcade_bingo_config` con esta forma:
 ```js
 {
   packId: 'numeros',
-  cantidades: { numeros: 90 },
+  cantidades: { numeros: 90, emojis: 50, animales: 50 },
+  modosSeleccion: { emojis: 'azar', animales: 'azar' }, // 'azar' | 'manual'
+  seleccion: { emojis: [], animales: [] },              // ids marcados en modo manual
   eliminacion: true,
   auto: false,
   segundosAuto: 10,
@@ -399,26 +414,37 @@ Bingo usa la clave `arcade_bingo_config` con esta forma:
 ```
 
 La lectura usa `try/catch`; si falta o está corrupta se aplican valores por defecto y se
-limitan los rangos numéricos.
+limitan los rangos numéricos. Los ids de `seleccion` que no existen en el pack se descartan,
+se eliminan duplicados y los modos desconocidos vuelven a `'azar'`; las configuraciones
+anteriores sin `modosSeleccion`/`seleccion` siguen siendo válidas.
 
 ### 8.3 Estados y sorteo
 Estados: `'espera'`, `'girando'`, `'revelando'` y `'fin'`, más la bandera `pausado`.
 El botón **Girar** solo está habilitado en `'espera'`, sin pausa y con ítems disponibles.
 
-El ganador se elige antes de animar con `crypto.getRandomValues` usando rechazo para evitar
-sesgo de módulo. `ruleta.js` solo dibuja y anima el canvas; no contiene lógica de juego.
+Al armar la partida, Números y Letras se generan por código; Emojis/Animales usan la muestra
+al azar o los ids marcados en modo manual. El ganador se elige antes de animar con
+`crypto.getRandomValues` usando rechazo para evitar sesgo de módulo. `ruleta.js` solo dibuja
+y anima el canvas; no contiene lógica de juego. Las etiquetas de texto se dibujan radialmente
+con el extremo exterior pegado al aro. Las imágenes se precargan con `new Image()`, se cachean
+por ruta y se dibujan como miniaturas circulares cerca del aro cuando terminan de cargar; si
+fallan, se mantiene la etiqueta de texto.
+
 Durante el giro emite ticks por cada borde de segmento cruzado, con Web Audio y volumen de
 `arcade_config.volumen` (default 50 si falta o es inválido).
 
 ### 8.4 Revelación, eliminación e historial
-Al terminar el giro se abre un modal con la etiqueta en tipografía gigante y el texto
-`Salida #N`. Se cierra con **✔ Listo, seguir** o automáticamente tras
-`segundosExhibicion`.
+Al terminar el giro se abre un modal con el texto `Salida #N`. Si el ítem tiene imagen,
+esta se muestra grande dentro de `.media-grande` con `object-fit: contain` sobre fondo
+oscuro y el nombre del ítem queda como título grande; si no tiene imagen (o la imagen
+falla), se usa la etiqueta en tipografía gigante como antes. Se cierra con
+**✔ Listo, seguir** o automáticamente tras `segundosExhibicion`.
 
 Al cerrar:
 - en modo **con eliminación**, el ítem se quita de la ruleta y esta se redibuja;
 - en modo **normal**, el ítem queda disponible y puede repetirse;
-- el ítem se agrega al historial (más reciente arriba) con número de orden y color;
+- el ítem se agrega al historial (más reciente arriba) con número de orden; los ítems con
+  imagen usan una miniatura de 42×42 y los de texto conservan la tarjeta de color;
 - se actualizan el contador "quedan en la ruleta" y el badge `<Pack> · X / Y`;
 - si no quedan ítems, el estado pasa a `'fin'` y se muestra "¡Salieron todos!".
 
@@ -430,8 +456,9 @@ Al cerrar:
   aplica al terminar la animación.
 - Los botones laterales **Modo** y **Giro automático** alternan la configuración en
   cualquier momento, la persisten y actualizan la UI. Desactivar auto cancela la cuenta en curso.
-- **Reiniciar** pide confirmación, restaura todos los ítems del pack con la cantidad
-  configurada, vacía el historial y vuelve a `'espera'`.
+- **Reiniciar** pide confirmación, restaura los ítems según el modo del pack, vacía el
+  historial y vuelve a `'espera'`. En modo **Al azar** se sortea una nueva muestra; en modo
+  **Elegir cuáles** se conservan exactamente los ids marcados.
 - **⚙️ Configuración** pide confirmación y vuelve al setup descartando la partida actual.
 - Barra espaciadora o Enter giran si el estado lo permite, ignorando el atajo cuando el
   foco está en un input o control interactivo.
@@ -596,6 +623,12 @@ Bingo es independiente y no exige sala activa.
 - **Implementadas etapas 1 y 2**: nueva carpeta `Juegos/Bingo/`, tarjeta activa en el hub,
   ruleta canvas con Números y Letras, eliminación/modo normal, historial, auto-giro,
   pausa, revelación y fin de partida. Persistencia en `arcade_bingo_config`.
+- **Etiquetas hacia el borde**: las etiquetas de la ruleta se alinean radialmente con el
+  extremo exterior pegado al aro y calculan su tamaño con el ancho de cuerda disponible.
+- **Implementada etapa 3**: packs prearmados Emojis y Animales (50 ítems cada uno) con
+  imágenes en `assets/`, fallback textual, cantidad 5–50, selección Al azar / Elegir cuáles,
+  persistencia de `modosSeleccion` y `seleccion`, revelación con imagen grande e historial
+  con miniaturas.
 
 ### Letrado
 - **Bug fix A**: la categoría no aparecía al comenzar la ronda porque `estadoJuegoDOM`
