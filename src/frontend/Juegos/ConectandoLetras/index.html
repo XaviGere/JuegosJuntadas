@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Conectando Letras - Arcade</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <header class="navbar">
+        <div class="nav-izq">
+            <a href="../../index.html" class="btn-volver">⬅ Volver al Hub</a>
+            <h1 id="tituloSalaJuego">Conectando Letras</h1>
+        </div>
+        <div class="nav-der">
+            <div id="rondaDisplay" class="ronda-badge">Ronda 1</div>
+        </div>
+    </header>
+
+    <div class="layout-juego">
+
+        <!-- PANEL IZQUIERDO EN PC (ORDER 3 EN CELULAR) -->
+        <aside class="panel-jugadores" id="panelJugadores">
+            <h2>Jugadores</h2>
+            <p class="subtitulo">Cartas restantes y estado de la ronda.</p>
+            <div id="listaJugadoresJuego" class="lista-turnos"></div>
+        </aside>
+
+        <!-- PANEL CENTRAL EN PC (ORDER 2 EN CELULAR) -->
+        <main class="panel-tablero">
+            <section id="pantallaAviso" class="aviso-sala" hidden>
+                <div class="aviso-icono">🃏</div>
+                <h2>No se puede iniciar Conectando Letras</h2>
+                <p id="mensajeAviso"></p>
+                <a href="../../index.html" class="btn-guardar btn-enlace">Ir al Hub</a>
+            </section>
+
+            <section id="pantallaSetup" class="setup-juego" hidden>
+                <div class="setup-encabezado">
+                    <h2>Preparar partida</h2>
+                    <p>Revisá jugadores y configuración antes de repartir.</p>
+                </div>
+
+                <div class="setup-columnas">
+                    <div class="setup-bloque">
+                        <h3>Jugadores de la sala</h3>
+                        <div id="listaJugadoresSetup" class="lista-jugadores-setup"></div>
+                    </div>
+
+                    <div class="setup-bloque setup-configuracion">
+                        <h3>Configuración</h3>
+                        <div id="editorConfigSetup"></div>
+                        <p id="resumenMazo" class="resumen-mazo"></p>
+                    </div>
+                </div>
+
+                <button id="btnRepartir" class="btn-guardar btn-repartir">Repartir cartas</button>
+            </section>
+
+            <section id="mesaJuego" class="mesa-conectando" hidden>
+                <div class="zona-cuenta">
+                    <div id="cuentaRegresiva" class="cuenta-regresiva">3</div>
+                    <p id="mensajeMesa">Preparando ronda...</p>
+                </div>
+
+                <div id="cartasRonda" class="cartas-ronda" aria-live="polite"></div>
+
+                <div class="cierre-ronda">
+                    <p id="instruccionPerdedor">Cuando termine la ronda, marcá quién perdió.</p>
+                    <div id="botonesPerdedor" class="botones-perdedor"></div>
+                </div>
+            </section>
+        </main>
+
+        <!-- PANEL DERECHO EN PC (ORDER 1 EN CELULAR) -->
+        <aside class="panel-lateral" id="panelLateral">
+            <div class="btn-lateral btn-ronda">
+                <span>RONDA</span>
+                <div id="rondaLateral">Sin partida</div>
+            </div>
+
+            <div class="btn-lateral btn-pausa" id="btnPausa" role="button" tabindex="0">
+                <span>CONTROL</span>
+                <div>Pausa</div>
+            </div>
+
+            <div class="btn-lateral btn-reglas" id="btnReglas" role="button" tabindex="0">
+                <span>AYUDA</span>
+                <div>Reglas</div>
+            </div>
+
+            <div class="btn-lateral btn-config" id="btnConfig" role="button" tabindex="0">
+                <span>AJUSTES</span>
+                <div>⚙️ Configuración</div>
+            </div>
+
+            <div class="btn-lateral btn-terminar" id="btnTerminar" role="button" tabindex="0">
+                <span>PARTIDA</span>
+                <div>Terminar partida</div>
+            </div>
+        </aside>
+
+    </div>
+
+    <!-- MODALES Y TOASTS -->
+    <div id="toastContainer" class="toast-container"></div>
+
+    <div class="modal-overlay" id="modalConfirm">
+        <div class="modal-contenido modal-pequeno">
+            <h2 id="confirmTitulo">Atención</h2>
+            <p id="confirmMensaje">¿Estás seguro?</p>
+            <div class="modal-botones-fila">
+                <button class="btn-cancelar" id="btnCancelarConfirmacion">Cancelar</button>
+                <button class="btn-guardar" id="btnConfirmarAccion">Sí, estoy seguro</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="modalConfigJuego">
+        <div class="modal-contenido modal-scrollable">
+            <div class="modal-header-config">
+                <h2>Ajustes de Conectando Letras</h2>
+                <div class="opcion-modo-oscuro">
+                    <span>🌙</span>
+                    <label class="switch">
+                        <input type="checkbox" id="checkModoOscuro">
+                        <span class="slider round"></span>
+                    </label>
+                </div>
+            </div>
+
+            <div id="editorConfigModal"></div>
+            <p class="nota-config">Los cambios del mazo se aplican al próximo reparto. Los segundos se usan desde la próxima ronda.</p>
+
+            <div class="modal-botones-columna">
+                <button class="btn-guardar" id="btnGuardarConfig">Guardar configuración</button>
+                <button class="btn-cancelar" id="btnCerrarConfig">Cerrar sin guardar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Reglas -->
+    <div class="modal-overlay" id="modalReglas">
+        <div class="modal-contenido modal-reglas">
+            <h2 id="tituloReglas">📜 Reglas del Juego</h2>
+            <div id="contenidoReglas" class="contenido-reglas"></div>
+            <div class="modal-botones">
+                <button class="btn-guardar" id="btnCerrarReglas">Entendido, Jugar</button>
+                <label class="checkbox-recordar">
+                    <input type="checkbox" id="checkNoMostrarReglas">
+                    No volver a mostrar
+                </label>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="modalFin">
+        <div class="modal-contenido modal-pequeno modal-fin">
+            <div class="aviso-icono">🏆</div>
+            <h2>¡Partida terminada!</h2>
+            <div id="detalleGanadores" class="detalle-ganadores"></div>
+            <p id="detallePuntos"></p>
+            <div class="modal-botones-columna">
+                <a href="../../index.html" class="btn-guardar btn-enlace">Volver al Hub</a>
+            </div>
+        </div>
+    </div>
+
+    <script src="mazo.js"></script>
+    <script src="script.js"></script>
+</body>
+</html>
