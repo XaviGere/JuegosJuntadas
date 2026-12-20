@@ -12,7 +12,17 @@
     const plantillasPacks = obtenerPlantillasPacks();
     let packsPropios = [];
 
-    if (localStorage.getItem('arcade_modo_oscuro') === 'true') {
+    // Fuente de verdad: arcade_config.modoOscuro; arcade_modo_oscuro como compatibilidad.
+    let configArcade = null;
+    try {
+        configArcade = JSON.parse(localStorage.getItem('arcade_config'));
+    } catch (error) {
+        configArcade = null;
+    }
+    const modoOscuro = configArcade && typeof configArcade.modoOscuro === 'boolean'
+        ? configArcade.modoOscuro
+        : localStorage.getItem('arcade_modo_oscuro') === 'true';
+    if (modoOscuro) {
         document.body.classList.add('dark-mode');
     }
 

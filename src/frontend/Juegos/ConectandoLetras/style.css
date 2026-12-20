@@ -161,7 +161,8 @@ input[type="number"], input[type="text"], select { padding: 10px; border-radius:
 .opcion-modo-oscuro { display: flex; align-items: center; gap: 10px; font-size: 20px; }
 .modal-botones-columna { display: flex; flex-direction: column; gap: 10px; margin-top: 20px; }
 .modal-botones-fila { display: flex; gap: 10px; margin-top: 25px; justify-content: center; }
-.modal-botones-columna button, .modal-botones-columna .btn-enlace, .modal-botones-fila button, .btn-repartir, .aviso-sala .btn-enlace { padding: 12px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 14px; flex: 1; }
+.modal-botones-columna button, .modal-botones-columna .btn-enlace, .modal-botones-fila button, .btn-repartir { padding: 12px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 14px; flex: 1; }
+.aviso-sala .btn-enlace { padding: 12px 32px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 14px; flex: none; }
 .btn-guardar { background: var(--success-color); color: white; }
 .btn-peligro { background: var(--danger-color); color: white; }
 .btn-cancelar { background: #95a5a6; color: white; }

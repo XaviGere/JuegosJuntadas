@@ -44,7 +44,10 @@ function aplicarConfiguracionInicial() {
     document.getElementById('inputVolumen').value = configGlobal.volumen;
     document.getElementById('valorVolumen').innerText = `${configGlobal.volumen}%`;
     document.getElementById('selectIdioma').value = configGlobal.idioma;
-    
+
+    // Sincroniza la clave histórica que leen los juegos.
+    localStorage.setItem('arcade_modo_oscuro', String(Boolean(configGlobal.modoOscuro)));
+
     renderizarTodasLasSalas();
 }
 aplicarConfiguracionInicial();
@@ -53,6 +56,7 @@ function guardarDatos() {
     localStorage.setItem('arcade_salas', JSON.stringify(salas));
     if (idSalaActiva) localStorage.setItem('arcade_sala_activa', idSalaActiva);
     localStorage.setItem('arcade_config', JSON.stringify(configGlobal));
+    localStorage.setItem('arcade_modo_oscuro', String(Boolean(configGlobal.modoOscuro)));
 }
 
 // --- INTERFAZ PRINCIPAL ---

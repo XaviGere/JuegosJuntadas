@@ -87,11 +87,12 @@ Toda la persistencia se hace con estas claves en `localStorage`:
 | `arcade_conectando_config` | JSON | Configuración de Conectando Letras: cantidad de mazos, letras activas, especiales y segundos de revelado | Conectando Letras |
 | `no_mostrar_reglas_<Juego>` | String `"true"` | Ocultar modal de reglas al cargar | Basta/Letrado/Trivia/Conectando Letras |
 
-> `[DISCREPANCIA]` El modo oscuro se guarda en DOS lugares: `arcade_config.modoOscuro` (hub)
-> y `arcade_modo_oscuro` (juegos). El hub escribe `arcade_config`; Basta, Letrado, Trivia
-> y Bingo leen `arcade_modo_oscuro`. Conectando Letras prioriza `arcade_config.modoOscuro`
-> y, cuando se cambia el tema desde su propia configuración, escribe ambas claves para
-> mantener compatibilidad. Confirmado como estado as-is.
+> `[RESUELTO]` El modo oscuro se guarda en DOS lugares por compatibilidad:
+> `arcade_config.modoOscuro` (fuente de verdad, hub) y `arcade_modo_oscuro` (clave
+> histórica). El hub escribe ambas al cargar y al cambiar el toggle; Basta, Letrado,
+> Trivia, Bingo y Conectando Letras priorizan `arcade_config.modoOscuro` (si es
+> booleano) y caen a `arcade_modo_oscuro` como respaldo. Basta y Letrado, que tienen
+> toggle propio, escriben ambas claves al cambiarlo.
 
 ### 3.1 Modelo de datos en localStorage
 
@@ -859,7 +860,7 @@ Conectando Letras sigue el mismo flujo pero exige entre 2 y 6 jugadores. Bingo e
 ## 17. Discrepancias y deuda técnica conocida (resumen)
 
 1. **Puntos por acierto inexistentes** en Basta y Letrado (modales mienten vs código). Confirmado as-is.
-2. **Modo oscuro duplicado** entre `arcade_config.modoOscuro` (hub) y `arcade_modo_oscuro` (juegos).
+2. ~~**Modo oscuro duplicado** entre `arcade_config.modoOscuro` (hub) y `arcade_modo_oscuro` (juegos)~~ → **RESUELTO**: el hub escribe ambas claves y todos los juegos priorizan `arcade_config.modoOscuro` con respaldo en `arcade_modo_oscuro`.
 3. **Juego5 no integrado** al hub ni al sistema de salas (prototipo aislado).
 4. **Juego4 vacío** (placeholder sin contenido).
 5. ~~**Funciones duplicadas** en Trivia~~ → **RESUELTO**: consolidadas en una sola definición.

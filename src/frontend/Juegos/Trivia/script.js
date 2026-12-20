@@ -87,7 +87,16 @@ if (!salaActiva || salaActiva.jugadores.length === 0) {
 
 document.getElementById('tituloSalaJuego').innerText = `Mente Maestra - ${salaActiva.nombre}`;
 
-if (localStorage.getItem('arcade_modo_oscuro') === 'true') {
+// Fuente de verdad: arcade_config.modoOscuro; arcade_modo_oscuro como compatibilidad.
+let configArcadeTrivia = null;
+try {
+    configArcadeTrivia = JSON.parse(localStorage.getItem('arcade_config'));
+} catch (error) {
+    configArcadeTrivia = null;
+}
+if ((configArcadeTrivia && typeof configArcadeTrivia.modoOscuro === 'boolean'
+        ? configArcadeTrivia.modoOscuro
+        : localStorage.getItem('arcade_modo_oscuro') === 'true')) {
     document.body.classList.add('dark-mode');
 }
 

@@ -26,7 +26,10 @@ if (!salaActiva || salaActiva.jugadores.length === 0) {
 document.getElementById('tituloSalaJuego').innerText = `Basta! - ${salaActiva.nombre}`;
 
 // --- MODO OSCURO GLOBAL ---
-let modoOscuro = localStorage.getItem('arcade_modo_oscuro') === 'true';
+// Fuente de verdad: arcade_config.modoOscuro; arcade_modo_oscuro como compatibilidad.
+let modoOscuro = typeof configGlobal.modoOscuro === 'boolean'
+    ? configGlobal.modoOscuro
+    : localStorage.getItem('arcade_modo_oscuro') === 'true';
 function aplicarModoOscuroVisual() {
     if (modoOscuro) document.body.classList.add('dark-mode');
     else document.body.classList.remove('dark-mode');
@@ -36,7 +39,10 @@ aplicarModoOscuroVisual();
 
 function alternarModoOscuro() {
     modoOscuro = document.getElementById('checkModoOscuro').checked;
-    localStorage.setItem('arcade_modo_oscuro', modoOscuro);
+    configGlobal.modoOscuro = modoOscuro;
+    localStorage.setItem('arcade_config', JSON.stringify(configGlobal));
+    // Se mantiene sincronizada la clave histórica usada por los otros juegos.
+    localStorage.setItem('arcade_modo_oscuro', String(modoOscuro));
     aplicarModoOscuroVisual();
 }
 
