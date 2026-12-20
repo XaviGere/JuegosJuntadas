@@ -133,6 +133,7 @@ const reglasConectando = `
     <ul>
         <li>Los jugadores marcan manualmente quién perdió por equivocarse o quedar último.</li>
         <li>El perdedor se lleva todas las cartas de la ronda a su mazo.</li>
+        <li>Si las cartas no tienen solución, se puede <strong>saltear la ronda</strong>: cada jugador recupera su carta y arranca la siguiente. Nadie pierde.</li>
     </ul>
 `;
 
@@ -557,16 +558,29 @@ function renderizarCartasRonda() {
     }
 }
 
+function crearBotonSaltear() {
+    const boton = document.createElement('button');
+    boton.id = 'btnSaltearRonda';
+    boton.className = 'btn-perdedor btn-saltear';
+    boton.textContent = '⏭ Saltear ronda';
+    boton.disabled = estado.fase !== 'jugando' || estado.pausado;
+    boton.addEventListener('click', solicitarSaltearRonda);
+    return boton;
+}
+
 function renderizarBotonesPerdedor() {
     const contenedor = obtenerElemento('botonesPerdedor');
     const instruccion = obtenerElemento('instruccionPerdedor');
     limpiarContenedor(contenedor);
     instruccion.classList.remove('aviso-pausa');
 
+    const botonSaltear = crearBotonSaltear();
+
     if (estado.fase !== 'jugando') {
         instruccion.textContent = estado.fase === 'cuenta'
             ? 'Esperá a que se den vuelta todas las cartas.'
             : 'La partida no está en una ronda activa.';
+        contenedor.appendChild(botonSaltear);
         return;
     }
 
@@ -586,6 +600,7 @@ function renderizarBotonesPerdedor() {
         boton.addEventListener('click', () => marcarPerdedor(jugador.id));
         contenedor.appendChild(boton);
     });
+    contenedor.appendChild(botonSaltear);
 }
 
 function renderizarControles() {
@@ -755,6 +770,41 @@ function marcarPerdedor(idJugador) {
         return;
     }
 
+    estado.ronda++;
+    iniciarRonda();
+}
+
+function solicitarSaltearRonda() {
+    if (estado.fase !== 'jugando' || estado.pausado) return;
+
+    mostrarConfirmacion('¿Saltear la ronda? Cada jugador recupera su carta y arranca la siguiente. Nadie pierde.', () => {
+        if (estado.fase !== 'jugando' || estado.pausado) return;
+        saltearRonda();
+    });
+}
+
+function saltearRonda() {
+    // Cada carta vuelve al mazo de quien la dio vuelta, sin el tema sorteado.
+    const cartasPorJugador = new Map();
+    estado.cartasRonda.forEach(cartaEnMesa => {
+        const carta = { ...cartaEnMesa.carta };
+        delete carta.tema;
+        if (!cartasPorJugador.has(cartaEnMesa.jugadorId)) {
+            cartasPorJugador.set(cartaEnMesa.jugadorId, []);
+        }
+        cartasPorJugador.get(cartaEnMesa.jugadorId).push(carta);
+    });
+
+    jugadoresPartida.forEach(jugador => {
+        const cartasPropias = cartasPorJugador.get(jugador.id);
+        if (cartasPropias) jugador.mazo.push(...cartasPropias);
+        jugador.cartaActual = null;
+    });
+
+    estado.cartasRonda = [];
+    mostrarToast('Ronda salteada: cada uno recupera su carta.', 3000);
+
+    // Saltear no puede terminar la partida: nadie queda sin cartas por esto.
     estado.ronda++;
     iniciarRonda();
 }

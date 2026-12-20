@@ -130,6 +130,8 @@ input[type="number"], input[type="text"], select { padding: 10px; border-radius:
 .btn-perdedor { border: none; color: white; padding: 12px 18px; border-radius: 8px; font-weight: bold; cursor: pointer; box-shadow: 0 4px 0 rgba(0,0,0,0.18); transition: transform 0.1s, opacity 0.2s; max-width: 210px; overflow-wrap: anywhere; }
 .btn-perdedor:active { transform: translateY(3px); box-shadow: 0 1px 0 rgba(0,0,0,0.18); }
 .btn-perdedor:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+.btn-saltear { background: var(--card-bg); color: var(--text-color); border: 1px solid var(--border-color); box-shadow: none; }
+.btn-saltear:active { box-shadow: none; }
 .aviso-pausa { color: #f39c12 !important; }
 
 /* PANEL DERECHO */
