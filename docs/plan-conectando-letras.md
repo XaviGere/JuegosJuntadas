@@ -60,7 +60,9 @@ O 2 · P 2 · Q 1 · R 2 · S 2 · T 2 · U 2 · V 2 · W 1 · X 1 · Y 1 · Z 1
    - Un número par de cartas Cambio se cancela entre sí (no cambia nada).
 5. **Cierre de ronda:** los jugadores marcan en pantalla **quién perdió** la ronda, ya sea
    porque se equivocó o porque quedó último. **Todas las cartas de la ronda van al mazo
-   del perdedor.**
+   del perdedor.** Si las cartas no tienen solución, el botón **Saltear ronda** (solo
+   disponible con las cartas ya dadas vuelta y sin pausa, con confirmación) devuelve
+   cada carta al mazo de quien la dio vuelta: nadie pierde y arranca la ronda siguiente.
 6. **Fin:** después de cada ronda se revisa si alguien se quedó sin cartas. Si alguien se
    quedó sin cartas, **termina la partida**. Si dos o más se quedan sin cartas a la vez,
    **empatan**.

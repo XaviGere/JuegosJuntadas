@@ -693,7 +693,10 @@ navegador y en `module.exports` para verificación con Node:
 5. **Juego:** no hay turnos ni reloj. Todos dicen palabras que cumplan las cartas de la
    mesa y el grupo decide cuándo cerrar la ronda.
 6. **Cierre:** se presiona el botón con el nombre del perdedor. Ese jugador recibe todas
-   las cartas reveladas de la ronda en su mazo.
+   las cartas reveladas de la ronda en su mazo. Si las cartas no tienen solución, el
+   botón **Saltear ronda** (junto a los botones de perdedor, con confirmación previa)
+   devuelve cada carta al mazo de su dueño, sin repartirlas ni dar puntos: nadie pierde
+   y se arranca la ronda siguiente.
 7. Después de cada cierre se revisa si algún jugador quedó sin cartas. Si hay uno, gana;
    si hay varios, empatan. La partida termina inmediatamente.
 8. **Puntaje:** cada ganador suma **+100** a `puntajeGlobal` dentro de `arcade_salas` y
