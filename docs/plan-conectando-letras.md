@@ -5,7 +5,7 @@
 
 ## 1. Idea
 
-Juego de cartas para 2 a 6 jugadores (los de la **sala activa** del hub). Cada jugador
+Juego de cartas para 2 a 7 jugadores (los de la **sala activa** del hub). Cada jugador
 tiene su propio mazo. En cada ronda todos dan vuelta una carta a la vez y las cartas que
 quedan sobre la mesa forman las reglas de la palabra que hay que decir. El que se equivoca
 o queda último se lleva todas las cartas de la ronda. **Gana el primero que se queda sin
@@ -71,7 +71,7 @@ O 2 · P 2 · Q 1 · R 2 · S 2 · T 2 · U 2 · V 2 · W 1 · X 1 · Y 1 · Z 1
 
 ## 5. Pantallas (mismo estilo que Trivia y Bingo)
 
-- **Setup:** jugadores de la sala activa (de 2 a 6; si no hay sala o no hay suficientes
+- **Setup:** jugadores de la sala activa (de 2 a 7; si no hay sala o no hay suficientes
   jugadores, aviso con enlace al hub), configuración, botón "Repartir".
 - **Mesa:**
   - **Izquierda:** jugadores, con color, cartas que le quedan a cada uno y si tiene la

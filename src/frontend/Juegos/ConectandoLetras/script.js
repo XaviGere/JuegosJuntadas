@@ -29,7 +29,7 @@ let configGlobal = leerJSONLocalStorage('arcade_config', {
 
 const jugadoresSala = salaActiva && Array.isArray(salaActiva.jugadores) ? salaActiva.jugadores : [];
 const cantidadJugadoresSala = jugadoresSala.length;
-const salaEsValida = Boolean(salaActiva) && cantidadJugadoresSala >= 2 && cantidadJugadoresSala <= 6;
+const salaEsValida = Boolean(salaActiva) && cantidadJugadoresSala >= 2 && cantidadJugadoresSala <= 7;
 
 if (salaActiva) {
     obtenerElemento('tituloSalaJuego').textContent = `Conectando Letras - ${salaActiva.nombre}`;
@@ -384,9 +384,9 @@ function mostrarAvisoSala() {
     if (!salaActiva) {
         mensaje.textContent = 'No hay una sala activa. Creá o seleccioná una sala en el hub para poder jugar.';
     } else if (cantidadJugadoresSala < 2) {
-        mensaje.textContent = `La sala "${salaActiva.nombre}" tiene ${cantidadJugadoresSala} jugador${cantidadJugadoresSala === 1 ? '' : 'es'}. Conectando Letras necesita entre 2 y 6 jugadores.`;
+        mensaje.textContent = `La sala "${salaActiva.nombre}" tiene ${cantidadJugadoresSala} jugador${cantidadJugadoresSala === 1 ? '' : 'es'}. Conectando Letras necesita entre 2 y 7 jugadores.`;
     } else {
-        mensaje.textContent = `La sala "${salaActiva.nombre}" tiene ${cantidadJugadoresSala} jugadores. Conectando Letras admite como máximo 6 jugadores por partida.`;
+        mensaje.textContent = `La sala "${salaActiva.nombre}" tiene ${cantidadJugadoresSala} jugadores. Conectando Letras admite como máximo 7 jugadores por partida.`;
     }
     mostrarPantalla('aviso');
 }

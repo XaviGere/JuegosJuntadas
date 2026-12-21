@@ -590,7 +590,7 @@ del ítem y usa el temporizador normal de exhibición para no bloquear la partid
 
 ## 9. Juego: Conectando Letras (`src/frontend/Juegos/ConectandoLetras/`)
 
-Juego de cartas para **2 a 6 jugadores** de la sala activa. Cada jugador tiene su propio
+Juego de cartas para **2 a 7 jugadores** de la sala activa. Cada jugador tiene su propio
 mazo. En cada ronda todos dan vuelta una carta al mismo tiempo y las cartas sobre la mesa
 forman las reglas de la palabra que hay que decir. No hay input de texto ni validación
 automática: los jugadores/moderador deciden manualmente quién perdió. Gana quien se queda
@@ -607,8 +607,8 @@ ConectandoLetras/
 ```
 
 - Lee `arcade_salas`, `arcade_sala_activa` y `arcade_config` al arrancar.
-- Requiere sala activa con entre **2 y 6 jugadores**. Si no hay sala, tiene menos de 2 o
-  tiene más de 6 jugadores, muestra un aviso claro con enlace al hub; no redirige
+- Requiere sala activa con entre **2 y 7 jugadores**. Si no hay sala, tiene menos de 2 o
+  tiene más de 7 jugadores, muestra un aviso claro con enlace al hub; no redirige
   automáticamente.
 - Los nombres y datos de jugadores se insertan con `textContent`/`createElement`; no se
   usa `innerHTML` con datos de usuario.
@@ -678,7 +678,7 @@ navegador y en `module.exports` para verificación con Node:
 - `construirMazo(config)`: genera las cartas sin mezclar.
 - `mezclar(cartas)`: Fisher–Yates con `crypto.getRandomValues` y muestreo por rechazo
   para evitar sesgo de módulo; no muta el array recibido.
-- `repartirAleatorio(cartas, cantidadJugadores)`: mezcla y reparte entre 2 y 6 jugadores.
+- `repartirAleatorio(cartas, cantidadJugadores)`: mezcla y reparte entre 2 y 7 jugadores.
   Si el total no es divisible, algunos jugadores reciben una carta más.
 - `elegirTemaAleatorio()`: sortea el tema de una carta Tema al revelarla.
 
@@ -853,7 +853,7 @@ No requiere build ni servidor. Servir estáticamente la carpeta `src/frontend/`:
 
 **Flujo mínimo para Basta/Letrado/Trivia:** crear una sala con ≥1 jugador → marcarla activa (★) → elegir un juego
 → el moderador opera la partida → al finalizar, los puntos se suman al ranking de la sala.
-Conectando Letras sigue el mismo flujo pero exige entre 2 y 6 jugadores. Bingo es independiente y no exige sala activa.
+Conectando Letras sigue el mismo flujo pero exige entre 2 y 7 jugadores. Bingo es independiente y no exige sala activa.
 
 ---
 

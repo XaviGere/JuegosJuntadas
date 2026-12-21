@@ -148,8 +148,8 @@
 
     function repartirAleatorio(cartas, cantidadJugadores, cryptoExterno) {
         if (!Array.isArray(cartas)) throw new Error('Las cartas a repartir deben ser un array');
-        if (!Number.isInteger(cantidadJugadores) || cantidadJugadores < 2 || cantidadJugadores > 6) {
-            throw new Error('El reparto admite entre 2 y 6 jugadores');
+        if (!Number.isInteger(cantidadJugadores) || cantidadJugadores < 2 || cantidadJugadores > 7) {
+            throw new Error('El reparto admite entre 2 y 7 jugadores');
         }
 
         const mezcladas = mezclar(cartas, cryptoExterno);
